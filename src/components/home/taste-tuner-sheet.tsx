@@ -9,9 +9,11 @@ import BottomSheet, {
 import type { BottomSheetMethods } from '@gorhom/bottom-sheet/lib/typescript/types';
 import { Portal } from '@rn-primitives/portal';
 import {
+	ChevronDownIcon,
+	ChevronsUpIcon,
+	ChevronUpIcon,
 	EyeIcon,
 	EyeOffIcon,
-	PinIcon,
 	PlusIcon,
 	RotateCcwIcon,
 	SparklesIcon,
@@ -20,6 +22,7 @@ import {
 import { Icon } from '@/src/components/ui/icon';
 import { useAppTheme, M3Shapes } from '@/lib/theme';
 import {
+	inferFavoriteArtistSeeds,
 	useTasteProfileStore,
 	type SuggestionSeedMode,
 	type SuggestionDensity,
@@ -32,23 +35,23 @@ interface TasteTunerSheetProps {
 	readonly onClose: () => void;
 }
 
-const SEED_MODE_OPTIONS: ReadonlyArray<{
+const SEED_MODE_OPTIONS: readonly {
 	readonly value: SuggestionSeedMode;
 	readonly label: string;
 	readonly desc: string;
-}> = [
+}[] = [
 	{ value: 'balanced', label: 'Balanced', desc: 'Blend recents & favorites' },
 	{ value: 'recent', label: 'Recents', desc: 'Follow what you just played' },
 	{ value: 'favorites', label: 'Favorites', desc: 'Prioritize liked songs' },
 	{ value: 'discovery', label: 'Discovery', desc: 'Explore deeper cuts' },
 ];
 
-const DENSITY_OPTIONS: readonly SuggestionDensity[] = [12, 20, 30];
+const DENSITY_OPTIONS: readonly SuggestionDensity[] = [12, 20, 30, 45];
 
 export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 	const { colors } = useAppTheme();
 	const sheetRef = useRef<BottomSheetMethods>(null);
-	const snapPoints = useMemo(() => ['75%'], []);
+	const snapPoints = useMemo(() => ['78%'], []);
 	const [artistInput, setArtistInput] = useState('');
 	const [dirty, setDirty] = useState(false);
 
@@ -56,21 +59,47 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 		seedMode,
 		suggestionDensity,
 		favoriteArtistSeeds,
+		mutedAutoArtistSeeds,
 		excludedTrackIds,
 		excludedArtistNames,
 		hiddenSectionIds,
-		pinnedSectionIds,
+		sectionOrder,
 		setSeedMode,
 		setSuggestionDensity,
 		addArtistSeed,
 		removeArtistSeed,
+		toggleMuteAutoArtist,
 		unexcludeArtist,
 		toggleHiddenSection,
-		togglePinnedSection,
+		moveSectionOrder,
 		resetTasteProfile,
 	} = useTasteProfileStore();
 
 	const sections = useHomeFeedSections();
+
+	const autoSuggestedArtists = useMemo(() => {
+		if (!isOpen) return [];
+		return inferFavoriteArtistSeeds(6);
+		// Recompute cleanly whenever manual/muted/excluded lists change while open
+	}, [isOpen, favoriteArtistSeeds, mutedAutoArtistSeeds, excludedArtistNames]);
+
+	const orderedSections = useMemo(() => {
+		if (sectionOrder.length === 0) return sections;
+		const orderIndex = new Map(sectionOrder.map((id, idx) => [id, idx] as const));
+		return [...sections].sort((a, b) => {
+			const idxA = orderIndex.get(a.id);
+			const idxB = orderIndex.get(b.id);
+			if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+			if (idxA !== undefined) return -1;
+			if (idxB !== undefined) return 1;
+			return 0;
+		});
+	}, [sections, sectionOrder]);
+
+	const orderedSectionIds = useMemo(
+		() => orderedSections.map((section) => section.id),
+		[orderedSections]
+	);
 
 	useEffect(() => {
 		if (isOpen) {
@@ -205,7 +234,7 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 						variant={'labelLarge'}
 						style={[styles.sectionTitle, { color: colors.onSurface }]}
 					>
-						Tracks Per Recommended Shelf
+						Tracks Per Shelf
 					</Text>
 					<View style={styles.chipWrap}>
 						{DENSITY_OPTIONS.map((count) => {
@@ -241,14 +270,14 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 						variant={'labelLarge'}
 						style={[styles.sectionTitle, { color: colors.onSurface }]}
 					>
-						Seed With Favorite Artists
+						Seed With Favorite Artists (Manual & Auto)
 					</Text>
 					<View style={styles.inputRow}>
 						<TextInput
 							value={artistInput}
 							onChangeText={setArtistInput}
 							onSubmitEditing={handleAddArtist}
-							placeholder={'Add artist name (e.g., Arijit Singh)'}
+							placeholder={'Add artist name (e.g., Anirudh, Sithara)'}
 							placeholderTextColor={colors.onSurfaceVariant}
 							style={[
 								styles.input,
@@ -276,12 +305,39 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 										removeArtistSeed(artist);
 										setDirty(true);
 									}}
-									style={{ backgroundColor: colors.surfaceContainer }}
-									textStyle={{ color: colors.onSurface }}
+									style={{ backgroundColor: colors.primaryContainer }}
+									textStyle={{ color: colors.onPrimaryContainer }}
 								>
 									{artist}
 								</Chip>
 							))}
+						</View>
+					)}
+
+					{autoSuggestedArtists.length > 0 && (
+						<View style={styles.autoArtistBlock}>
+							<Text variant={'bodySmall'} style={{ color: colors.onSurfaceVariant }}>
+								Auto-discovered from your plays (tap to pin, X to mute):
+							</Text>
+							<View style={styles.chipWrap}>
+								{autoSuggestedArtists.map((artist) => (
+									<Chip
+										key={`auto-${artist}`}
+										onPress={() => {
+											addArtistSeed(artist);
+											setDirty(true);
+										}}
+										onClose={() => {
+											toggleMuteAutoArtist(artist);
+											setDirty(true);
+										}}
+										style={{ backgroundColor: colors.surfaceContainer }}
+										textStyle={{ color: colors.onSurface }}
+									>
+										{`Auto: ${artist}`}
+									</Chip>
+								))}
+							</View>
 						</View>
 					)}
 
@@ -291,11 +347,10 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 						variant={'labelLarge'}
 						style={[styles.sectionTitle, { color: colors.onSurface }]}
 					>
-						Pin or Hide Home Shelves
+						Shelf Order & Visibility
 					</Text>
 					<View style={styles.shelfList}>
-						{sections.map((section) => {
-							const isPinned = pinnedSectionIds.includes(section.id);
+						{orderedSections.map((section, idx) => {
 							const isHidden = hiddenSectionIds.includes(section.id);
 							return (
 								<View
@@ -307,27 +362,83 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 								>
 									<Text
 										numberOfLines={1}
-										style={[styles.shelfTitle, { color: colors.onSurface }]}
+										style={[
+											styles.shelfTitle,
+											{
+												color: isHidden
+													? colors.onSurfaceVariant
+													: colors.onSurface,
+											},
+										]}
 									>
 										{section.title}
 									</Text>
 									<View style={styles.shelfActions}>
 										<Pressable
 											onPress={() => {
-												togglePinnedSection(section.id);
+												moveSectionOrder(
+													section.id,
+													'top',
+													orderedSectionIds
+												);
 												setDirty(true);
 											}}
-											style={styles.iconAction}
-											accessibilityLabel={`Pin ${section.title}`}
+											disabled={idx === 0}
+											style={[
+												styles.iconAction,
+												idx === 0 && styles.disabledIcon,
+											]}
+											accessibilityLabel={`Move ${section.title} to top`}
 										>
 											<Icon
-												as={PinIcon}
+												as={ChevronsUpIcon}
 												size={17}
-												color={
-													isPinned
-														? colors.primary
-														: colors.onSurfaceVariant
-												}
+												color={colors.onSurfaceVariant}
+											/>
+										</Pressable>
+										<Pressable
+											onPress={() => {
+												moveSectionOrder(
+													section.id,
+													'up',
+													orderedSectionIds
+												);
+												setDirty(true);
+											}}
+											disabled={idx === 0}
+											style={[
+												styles.iconAction,
+												idx === 0 && styles.disabledIcon,
+											]}
+											accessibilityLabel={`Move ${section.title} up`}
+										>
+											<Icon
+												as={ChevronUpIcon}
+												size={17}
+												color={colors.onSurfaceVariant}
+											/>
+										</Pressable>
+										<Pressable
+											onPress={() => {
+												moveSectionOrder(
+													section.id,
+													'down',
+													orderedSectionIds
+												);
+												setDirty(true);
+											}}
+											disabled={idx === orderedSections.length - 1}
+											style={[
+												styles.iconAction,
+												idx === orderedSections.length - 1 &&
+													styles.disabledIcon,
+											]}
+											accessibilityLabel={`Move ${section.title} down`}
+										>
+											<Icon
+												as={ChevronDownIcon}
+												size={17}
+												color={colors.onSurfaceVariant}
 											/>
 										</Pressable>
 										<Pressable
@@ -336,7 +447,7 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 												setDirty(true);
 											}}
 											style={styles.iconAction}
-											accessibilityLabel={`Hide ${section.title}`}
+											accessibilityLabel={`Toggle ${section.title} visibility`}
 										>
 											<Icon
 												as={isHidden ? EyeOffIcon : EyeIcon}
@@ -436,6 +547,10 @@ const styles = StyleSheet.create({
 		flexWrap: 'wrap',
 		gap: 8,
 	},
+	autoArtistBlock: {
+		gap: 6,
+		marginTop: 2,
+	},
 	divider: {
 		marginVertical: 8,
 	},
@@ -477,11 +592,14 @@ const styles = StyleSheet.create({
 	},
 	shelfActions: {
 		flexDirection: 'row',
-		gap: 12,
+		gap: 8,
 		alignItems: 'center',
 	},
 	iconAction: {
 		padding: 4,
+	},
+	disabledIcon: {
+		opacity: 0.3,
 	},
 	bottomSpacer: {
 		height: 28,

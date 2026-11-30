@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo } from 'react';
 import { View, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
-import { Text, IconButton } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -16,8 +16,13 @@ import { ArtistCard } from './artist-card';
 import { PlaylistCard } from './playlist-card';
 import { useAppTheme } from '@/lib/theme';
 import { useUIStyle } from '@/src/application/state/settings-store';
-import { usePlayerStore } from '@/src/application/state/player-store';
 import { useCarouselLoadMore } from '@/src/hooks/use-carousel-load-more';
+import {
+	feedItemToFavoritePick,
+	getFavoritePickKey,
+	useFavoritePicks,
+	useTasteProfileStore,
+} from '@/src/application/state/taste-profile-store';
 import type { FeedSection } from '@/src/domain/entities/feed-section';
 import type { Track } from '@/src/domain/entities/track';
 
@@ -31,6 +36,10 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 	const isNeo = uiStyle === 'neo';
 	const glowPulse = useSharedValue(0.55);
 	const glowSweep = useSharedValue(0);
+	const favoritePicks = useFavoritePicks();
+	const toggleFavoritePick = useTasteProfileStore((s) => s.toggleFavoritePick);
+
+	const favoriteKeys = useMemo(() => new Set(favoritePicks.map((p) => p.key)), [favoritePicks]);
 
 	useEffect(() => {
 		if (!isNeo) {
@@ -60,30 +69,8 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 		[section.items]
 	);
 
-	const isTrackSection = trackItems.length > 0 && section.source === 'remote';
-
 	// ── Horizontal load-more (track sections only) ───────────────────────────
 	const { isLoadingMore, handleHorizontalScroll } = useCarouselLoadMore(section, trackItems);
-
-	// ── Play All ─────────────────────────────────────────────────────────────
-	const setQueue = usePlayerStore((s) => s.setQueue);
-	const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
-	const isShuffled = usePlayerStore((s) => s.isShuffled);
-
-	const handlePlayAll = useCallback(() => {
-		if (trackItems.length === 0) return;
-		// If currently shuffled, un-shuffle first so Play All plays in order
-		if (isShuffled) toggleShuffle();
-		setQueue(trackItems, 0);
-	}, [trackItems, setQueue, isShuffled, toggleShuffle]);
-
-	// ── Shuffle Play ─────────────────────────────────────────────────────────
-	const handleShuffle = useCallback(() => {
-		if (trackItems.length === 0) return;
-		setQueue(trackItems, 0);
-		// Enable shuffle after queuing so the store shuffles from position 0
-		if (!isShuffled) toggleShuffle();
-	}, [trackItems, setQueue, isShuffled, toggleShuffle]);
 
 	const containerStyle = useMemo(() => {
 		switch (uiStyle) {
@@ -143,34 +130,12 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 			)}
 			<View style={[styles.container, containerStyle, isNeo && styles.neoContainer]}>
 				<View style={styles.header}>
-					<View style={styles.headerTitleRow}>
-						<Text
-							variant={'titleMedium'}
-							style={[styles.title, { color: colors.onSurface }]}
-						>
-							{section.title}
-						</Text>
-
-						{/* ▶ Play All + Shuffle — only shown for remote track sections */}
-						{isTrackSection && (
-							<View style={styles.headerActions}>
-								<IconButton
-									icon={'shuffle'}
-									size={18}
-									iconColor={colors.onSurfaceVariant}
-									onPress={handleShuffle}
-									style={styles.headerIconButton}
-								/>
-								<IconButton
-									icon={'play-circle-outline'}
-									size={20}
-									iconColor={colors.primary}
-									onPress={handlePlayAll}
-									style={styles.headerIconButton}
-								/>
-							</View>
-						)}
-					</View>
+					<Text
+						variant={'titleMedium'}
+						style={[styles.title, { color: colors.onSurface }]}
+					>
+						{section.title}
+					</Text>
 					{section.subtitle && (
 						<Text variant={'bodySmall'} style={{ color: colors.onSurfaceVariant }}>
 							{section.subtitle}
@@ -196,6 +161,8 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 									? trackIndexByItem.get(item.data as Track)
 									: undefined
 							}
+							favoriteKeys={favoriteKeys}
+							onToggleFavorite={toggleFavoritePick}
 						/>
 					))}
 
@@ -216,6 +183,10 @@ interface FeedCarouselItemProps {
 	readonly compact?: boolean;
 	readonly trackQueue: Track[];
 	readonly trackQueueIndex?: number;
+	readonly favoriteKeys: Set<string>;
+	readonly onToggleFavorite: (
+		pick: NonNullable<ReturnType<typeof feedItemToFavoritePick>>
+	) => boolean;
 }
 
 const FeedCarouselItem = memo(function FeedCarouselItem({
@@ -223,6 +194,8 @@ const FeedCarouselItem = memo(function FeedCarouselItem({
 	compact = false,
 	trackQueue,
 	trackQueueIndex,
+	favoriteKeys,
+	onToggleFavorite,
 }: FeedCarouselItemProps) {
 	const handleAlbumPress = useCallback(() => {
 		if (item.type === 'album') {
@@ -243,6 +216,14 @@ const FeedCarouselItem = memo(function FeedCarouselItem({
 		}
 	}, [item]);
 
+	const pick = useMemo(() => feedItemToFavoritePick(item), [item]);
+	const isFavorite = pick ? favoriteKeys.has(getFavoritePickKey(pick.type, pick.id)) : false;
+	const handleToggleFav = useCallback(() => {
+		if (pick) {
+			onToggleFavorite(pick);
+		}
+	}, [pick, onToggleFavorite]);
+
 	switch (item.type) {
 		case 'track':
 			return (
@@ -254,11 +235,34 @@ const FeedCarouselItem = memo(function FeedCarouselItem({
 				/>
 			);
 		case 'album':
-			return <AlbumCard album={item.data} onPress={handleAlbumPress} />;
+			return (
+				<AlbumCard
+					album={item.data}
+					onPress={handleAlbumPress}
+					showFavoriteButton
+					isFavorite={isFavorite}
+					onToggleFavorite={handleToggleFav}
+				/>
+			);
 		case 'artist':
-			return <ArtistCard artist={item.data} />;
+			return (
+				<ArtistCard
+					artist={item.data}
+					showFavoriteButton
+					isFavorite={isFavorite}
+					onToggleFavorite={handleToggleFav}
+				/>
+			);
 		case 'playlist':
-			return <PlaylistCard playlist={item.data} onPress={handlePlaylistPress} />;
+			return (
+				<PlaylistCard
+					playlist={item.data}
+					onPress={handlePlaylistPress}
+					showFavoriteButton
+					isFavorite={isFavorite}
+					onToggleFavorite={handleToggleFav}
+				/>
+			);
 	}
 });
 
@@ -303,9 +307,6 @@ const styles = StyleSheet.create({
 		gap: 12,
 		paddingVertical: 10,
 	},
-	glassContainer: {
-		shadowOpacity: 0,
-	},
 	neoContainer: {
 		borderRadius: 16,
 		shadowOpacity: 0.22,
@@ -315,25 +316,10 @@ const styles = StyleSheet.create({
 		paddingHorizontal: 16,
 		gap: 2,
 	},
-	headerTitleRow: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'space-between',
-		gap: 12,
-	},
 	title: {
 		fontWeight: '800',
 		fontSize: 20,
 		letterSpacing: -0.4,
-		flex: 1,
-	},
-	headerActions: {
-		flexDirection: 'row',
-		alignItems: 'center',
-		gap: 0,
-	},
-	headerIconButton: {
-		margin: 0,
 	},
 	scrollContent: {
 		paddingHorizontal: 16,

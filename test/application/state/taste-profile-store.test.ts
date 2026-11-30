@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useTasteProfileStore } from '@application/state/taste-profile-store';
+import {
+	inferFavoriteArtistSeeds,
+	useTasteProfileStore,
+} from '@application/state/taste-profile-store';
+import { useHistoryStore } from '@application/state/history-store';
 import type { Track } from '@domain/entities/track';
 import { TrackId } from '@domain/value-objects/track-id';
 import { Duration } from '@domain/value-objects/duration';
@@ -69,5 +73,31 @@ describe('useTasteProfileStore', () => {
 
 		store.togglePinnedSection('jiosaavn-charts');
 		expect(useTasteProfileStore.getState().pinnedSectionIds).toEqual([]);
+	});
+
+	it('defaults to 30 tracks per shelf, saves favorite picks, infers artist seeds, and reorders shelves', () => {
+		useHistoryStore.getState().clearHistory();
+		const store = useTasteProfileStore.getState();
+		expect(store.suggestionDensity).toBe(30);
+
+		const saved = store.toggleFavoritePick({
+			type: 'artist',
+			id: 'station-sithara',
+			title: "Let's Play - Sithara",
+		});
+		expect(saved).toBe(true);
+		expect(useTasteProfileStore.getState().favoritePicks).toHaveLength(1);
+		expect(useTasteProfileStore.getState().isFavoritePick('artist', 'station-sithara')).toBe(
+			true
+		);
+
+		useHistoryStore.getState().addToHistory(makeTrack('s-1', 'Song A', 'Sithara Krishnakumar'));
+		useHistoryStore.getState().addToHistory(makeTrack('s-2', 'Song B', 'Anirudh Ravichander'));
+		const inferred = inferFavoriteArtistSeeds(4);
+		expect(inferred).toContain('Anirudh Ravichander');
+		expect(inferred).toContain('Sithara Krishnakumar');
+
+		store.moveSectionOrder('s3', 'top', ['s1', 's2', 's3']);
+		expect(useTasteProfileStore.getState().sectionOrder).toEqual(['s3', 's1', 's2']);
 	});
 });

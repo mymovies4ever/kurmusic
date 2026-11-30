@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import {
 	StyleSheet,
 	View,
@@ -18,13 +18,22 @@ import {
 	FeedCarousel,
 	FeedFilterChips,
 	FeedSectionSkeleton,
+	FeedVerticalSection,
 	HomeFeedSkeleton,
 	QuickAccessGrid,
 	TasteTunerSheet,
 } from '@/src/components/home';
 import { useHomeFeed } from '@/src/hooks/use-home-feed';
 import { useHomeFeedStore } from '@/src/application/state/home-feed-store';
+import {
+	favoritePickToFeedItem,
+	useFavoritePicks,
+	useHiddenSectionIds,
+	useIsTunerOpen,
+	useTasteProfileStore,
+} from '@/src/application/state/taste-profile-store';
 import { useAppTheme } from '@/lib/theme';
+import type { FeedItem, FeedSection } from '@/src/domain/entities/feed-section';
 
 const useHasCompletedInitialLoad = () => useHomeFeedStore((state) => state.lastFetchedAt !== null);
 
@@ -33,7 +42,11 @@ const MIN_VISIBLE_SECTIONS = 4;
 
 export default function HomeScreen() {
 	const { colors } = useAppTheme();
-	const [isTunerOpen, setIsTunerOpen] = useState(false);
+	const isTunerOpen = useIsTunerOpen();
+	const openTuner = useTasteProfileStore((s) => s.openTuner);
+	const closeTuner = useTasteProfileStore((s) => s.closeTuner);
+	const favoritePicks = useFavoritePicks();
+	const hiddenSectionIds = useHiddenSectionIds();
 	const hasCompletedInitialLoad = useHasCompletedInitialLoad();
 	const {
 		localSections,
@@ -63,24 +76,43 @@ export default function HomeScreen() {
 		[handleLoadMore]
 	);
 
+	const favoritePicksSection = useMemo<FeedSection | null>(() => {
+		if (favoritePicks.length === 0) return null;
+		const items = favoritePicks
+			.map(favoritePickToFeedItem)
+			.filter((item): item is FeedItem => item !== null);
+		if (items.length === 0) return null;
+		return {
+			id: 'user-favorite-picks',
+			title: 'Your Favorite Picks',
+			subtitle: 'Saved stations, playlists & curated favorites',
+			items,
+			source: 'local',
+		};
+	}, [favoritePicks]);
+
 	const visibleLocalSections = useMemo(
 		() => localSections.filter((s) => s.items.length > 0),
 		[localSections]
 	);
 	const visibleRemoteSections = useMemo(
-		() => remoteSections.filter((s) => s.items.length > 0),
-		[remoteSections]
+		() => remoteSections.filter((s) => s.items.length > 0 && !hiddenSectionIds.includes(s.id)),
+		[remoteSections, hiddenSectionIds]
 	);
+
+	const isFilterActive = activeFilterIndex !== null;
 
 	const { skeletonCount, hasData, showSkeleton, showError, showEmpty } = useMemo(() => {
 		const totalVisible =
-			localSections.filter((s) => s.items.length > 0).length +
-			remoteSections.filter((s) => s.items.length > 0).length;
+			visibleLocalSections.length +
+			visibleRemoteSections.length +
+			(favoritePicksSection ? 1 : 0);
 		const _skeletonCount =
 			!hasCompletedInitialLoad && isLoading
 				? Math.max(0, MIN_VISIBLE_SECTIONS - totalVisible)
 				: 0;
-		const _hasData = localSections.length > 0 || remoteSections.length > 0;
+		const _hasData =
+			localSections.length > 0 || remoteSections.length > 0 || favoritePicksSection !== null;
 		return {
 			skeletonCount: _skeletonCount,
 			hasData: _hasData,
@@ -88,7 +120,16 @@ export default function HomeScreen() {
 			showError: !isLoading && !_hasData && error !== null,
 			showEmpty: !isLoading && !_hasData && error === null,
 		};
-	}, [hasCompletedInitialLoad, isLoading, localSections, remoteSections, error]);
+	}, [
+		hasCompletedInitialLoad,
+		isLoading,
+		localSections.length,
+		remoteSections.length,
+		visibleLocalSections.length,
+		visibleRemoteSections.length,
+		favoritePicksSection,
+		error,
+	]);
 
 	const handleLayout = useCallback((e: LayoutChangeEvent) => {
 		viewportHeight.current = e.nativeEvent.layout.height;
@@ -107,6 +148,16 @@ export default function HomeScreen() {
 			checkPrefetch(h);
 		},
 		[checkPrefetch]
+	);
+
+	const renderSection = useCallback(
+		(section: FeedSection) =>
+			isFilterActive ? (
+				<FeedVerticalSection key={section.id} section={section} />
+			) : (
+				<FeedCarousel key={section.id} section={section} />
+			),
+		[isFilterActive]
 	);
 
 	return (
@@ -139,9 +190,11 @@ export default function HomeScreen() {
 				{showEmpty && (
 					<EmptyState
 						icon={MusicIcon}
-						title={'Pick your languages'}
+						title={isFilterActive ? 'No mixes loaded' : 'Pick your languages'}
 						description={
-							'Select one or more languages in Settings to unlock curated JioSaavn shelves.'
+							isFilterActive
+								? 'Pull down to refresh or tap below to return to your Home feed.'
+								: 'Select one or more languages in Settings to unlock curated JioSaavn shelves.'
 						}
 					/>
 				)}
@@ -150,7 +203,7 @@ export default function HomeScreen() {
 					<View style={styles.content}>
 						<View style={styles.filterBarRow}>
 							<Pressable
-								onPress={() => setIsTunerOpen(true)}
+								onPress={openTuner}
 								style={[
 									styles.tuneButton,
 									{
@@ -178,17 +231,44 @@ export default function HomeScreen() {
 								/>
 							</View>
 						</View>
-						<QuickAccessGrid />
-						{visibleLocalSections.map((section) => (
-							<FeedCarousel key={section.id} section={section} />
-						))}
-						{isLoading
-							? Array.from({ length: MIN_VISIBLE_SECTIONS }, (_, i) => (
-									<FeedSectionSkeleton key={`filter-skeleton-${i}`} />
-								))
-							: visibleRemoteSections.map((section) => (
-									<FeedCarousel key={section.id} section={section} />
-								))}
+						{!isFilterActive && <QuickAccessGrid />}
+						{!isFilterActive && favoritePicksSection && (
+							<FeedCarousel section={favoritePicksSection} />
+						)}
+						{!isFilterActive &&
+							visibleLocalSections.map((section) => (
+								<FeedCarousel key={section.id} section={section} />
+							))}
+						{isLoading ? (
+							Array.from({ length: MIN_VISIBLE_SECTIONS }, (_, i) => (
+								<FeedSectionSkeleton key={`filter-skeleton-${i}`} />
+							))
+						) : visibleRemoteSections.length > 0 ? (
+							visibleRemoteSections.map(renderSection)
+						) : isFilterActive ? (
+							<View style={styles.emptyFilterBox}>
+								<Text
+									variant={'bodyMedium'}
+									style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}
+								>
+									No matching mixes right now.
+								</Text>
+								<Pressable
+									onPress={handleClearFilter}
+									style={[
+										styles.resetFilterBtn,
+										{ backgroundColor: colors.primary },
+									]}
+								>
+									<Text
+										variant={'labelMedium'}
+										style={{ color: colors.onPrimary, fontWeight: '600' }}
+									>
+										Back to Home
+									</Text>
+								</Pressable>
+							</View>
+						) : null}
 						{skeletonCount > 0 &&
 							Array.from({ length: skeletonCount }, (_, i) => (
 								<FeedSectionSkeleton key={`skeleton-${i}`} />
@@ -196,7 +276,7 @@ export default function HomeScreen() {
 					</View>
 				)}
 			</PlayerAwareScrollView>
-			<TasteTunerSheet isOpen={isTunerOpen} onClose={() => setIsTunerOpen(false)} />
+			<TasteTunerSheet isOpen={isTunerOpen} onClose={closeTuner} />
 		</PageLayout>
 	);
 }
@@ -223,5 +303,16 @@ const styles = StyleSheet.create({
 	},
 	chipsFlex: {
 		flex: 1,
+	},
+	emptyFilterBox: {
+		paddingHorizontal: 24,
+		paddingVertical: 32,
+		alignItems: 'center',
+		gap: 12,
+	},
+	resetFilterBtn: {
+		paddingHorizontal: 18,
+		paddingVertical: 9,
+		borderRadius: 20,
 	},
 });

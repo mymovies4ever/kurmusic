@@ -18,7 +18,10 @@ import type { TrackAction } from '@/src/domain/actions/track-action';
 import { getBestArtwork } from '@/src/domain/value-objects/artwork';
 import { getArtistNames } from '@/src/domain/entities/track';
 import { useTrackOptionsActions } from '@/src/application/state/track-options-store';
-import { useTasteProfileStore } from '@/src/application/state/taste-profile-store';
+import {
+	useFavoritePicks,
+	useTasteProfileStore,
+} from '@/src/application/state/taste-profile-store';
 import { useTrackActionExecutor } from '@/src/hooks/use-track-action-executor';
 import { useToast } from '@/src/hooks/use-toast';
 import type { TrackOptionsContentProps } from './types';
@@ -39,6 +42,8 @@ export function TrackOptionsContent({
 }: TrackOptionsContentProps) {
 	const { colors } = useAppTheme();
 	const { info } = useToast();
+	const favoritePicks = useFavoritePicks();
+	const toggleFavoritePick = useTasteProfileStore((s) => s.toggleFavoritePick);
 	const excludeTrack = useTasteProfileStore((s) => s.excludeTrack);
 	const isTrackExcluded = useTasteProfileStore((s) => s.isTrackExcluded);
 	const unexcludeTrack = useTasteProfileStore((s) => s.unexcludeTrack);
@@ -101,6 +106,19 @@ export function TrackOptionsContent({
 
 	const artwork = getBestArtwork(track.artwork, 56);
 	const artistNames = getArtistNames(track);
+	const isFavoritePick = favoritePicks.some((p) => p.key === `track:${track.id.value}`);
+
+	const handleToggleFavoritePick = useCallback(() => {
+		const saved = toggleFavoritePick({
+			type: 'track',
+			id: track.id.value,
+			title: track.title,
+			subtitle: artistNames,
+			artworkUrl: getBestArtwork(track.artwork, 300)?.url,
+		});
+		info(saved ? 'Saved to Favorite Picks' : 'Removed from Favorite Picks', track.title);
+		onClose();
+	}, [toggleFavoritePick, track, artistNames, info, onClose]);
 
 	return (
 		<BottomSheetView style={styles.contentContainer}>
@@ -149,6 +167,16 @@ export function TrackOptionsContent({
 			))}
 
 			<Divider style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />
+			<ActionSheetItem
+				item={{
+					id: 'toggle-favorite-pick',
+					label: isFavoritePick ? 'Remove from Favorite Picks' : 'Save to Favorite Picks',
+					icon: LucideIcons.Bookmark,
+					variant: 'default',
+				}}
+				onPress={handleToggleFavoritePick}
+				colors={colors}
+			/>
 			<ActionSheetItem
 				item={{
 					id: 'toggle-taste-exclude',

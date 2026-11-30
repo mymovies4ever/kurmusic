@@ -17,7 +17,10 @@ import {
 } from '@/src/application/state/settings-store';
 import { useHistoryStore } from '@/src/application/state/history-store';
 import { useLibraryStore } from '@/src/application/state/library-store';
-import { useTasteProfileStore } from '@/src/application/state/taste-profile-store';
+import {
+	inferFavoriteArtistSeeds,
+	useTasteProfileStore,
+} from '@/src/application/state/taste-profile-store';
 import type {
 	JioSaavnLaunchData,
 	JioSaavnLaunchModule,
@@ -458,7 +461,7 @@ function filterSectionByTasteProfile(section: FeedSection): FeedSection | null {
 
 function prioritizeSections(sections: FeedSection[]): FeedSection[] {
 	const configuredPriority = useSettingsStore.getState().homeFeedPriority;
-	const { pinnedSectionIds } = useTasteProfileStore.getState();
+	const { pinnedSectionIds, sectionOrder } = useTasteProfileStore.getState();
 	const blackholePriority = new Map<string, number>(
 		BLACKHOLE_SECTION_PRIORITY.map((key, index) => [key, index] as const)
 	);
@@ -498,6 +501,9 @@ function prioritizeSections(sections: FeedSection[]): FeedSection[] {
 	const priorityMap = new Map<string, number>(
 		configuredPriority.map((key, index) => [key, index])
 	);
+	const customOrderMap = new Map<string, number>(
+		sectionOrder.map((id, index) => [id, index] as const)
+	);
 	const pinnedMap = new Map<string, number>(
 		pinnedSectionIds.map((id, index) => [id, index] as const)
 	);
@@ -523,23 +529,28 @@ function prioritizeSections(sections: FeedSection[]): FeedSection[] {
 		.filter((section): section is FeedSection => section !== null);
 
 	return [...visibleSections].sort((left, right) => {
-		// 1. Pinned sections always come first (in pinned order)
+		// 1. User's explicit drag/reorder sectionOrder always wins
+		const leftOrder = customOrderMap.get(left.id);
+		const rightOrder = customOrderMap.get(right.id);
+		if (leftOrder !== undefined && rightOrder !== undefined) return leftOrder - rightOrder;
+		if (leftOrder !== undefined) return -1;
+		if (rightOrder !== undefined) return 1;
+
+		// 2. Legacy pinned sections compatibility
 		const leftPin = pinnedMap.get(left.id);
 		const rightPin = pinnedMap.get(right.id);
 		if (leftPin !== undefined && rightPin !== undefined) return leftPin - rightPin;
 		if (leftPin !== undefined) return -1;
 		if (rightPin !== undefined) return 1;
 
-		// 2. Personalized "Recommended For You" & "Daylist" stay near top
-		const isLeftPersonal =
-			left.id === 'jiosaavn-recommended-for-you' || left.id === 'jiosaavn-daylist';
-		const isRightPersonal =
-			right.id === 'jiosaavn-recommended-for-you' || right.id === 'jiosaavn-daylist';
+		// 3. Personalized "Recommended For You" defaults near the top
+		const isLeftPersonal = left.id === 'jiosaavn-recommended-for-you';
+		const isRightPersonal = right.id === 'jiosaavn-recommended-for-you';
 		if (isLeftPersonal !== isRightPersonal) {
 			return isLeftPersonal ? -1 : 1;
 		}
 
-		// 3. Respect user's configured homeFeedPriority BEFORE fallback blackhole order
+		// 4. Respect user's configured homeFeedPriority BEFORE fallback blackhole order
 		const leftPriority = priorityMap.get(sectionToPriorityKey(left) ?? '');
 		const rightPriority = priorityMap.get(sectionToPriorityKey(right) ?? '');
 		if (leftPriority !== undefined && rightPriority !== undefined) {
@@ -548,7 +559,7 @@ function prioritizeSections(sections: FeedSection[]): FeedSection[] {
 		if (leftPriority !== undefined) return -1;
 		if (rightPriority !== undefined) return 1;
 
-		// 4. Fallback default ordering
+		// 5. Fallback default ordering
 		const leftBlackhole = getBlackholeIndex(left.id);
 		const rightBlackhole = getBlackholeIndex(right.id);
 		if (leftBlackhole !== undefined && rightBlackhole !== undefined) {
@@ -586,20 +597,23 @@ async function buildPersonalizedRecommendationSection(
 	}
 
 	const validSeeds = candidateSeeds.filter((track) => !taste.isTrackExcluded(track));
-	const artistSeeds = taste.favoriteArtistSeeds.slice(0, 2);
+	const manualArtistSeeds = taste.favoriteArtistSeeds.slice(0, 3);
+	const autoArtistSeeds = inferFavoriteArtistSeeds(Math.max(1, 4 - manualArtistSeeds.length));
+	const combinedArtistSeeds = [...manualArtistSeeds, ...autoArtistSeeds].slice(0, 4);
 
+	const perSeedLimit = Math.max(8, Math.ceil(taste.suggestionDensity / 2));
 	const recoCalls: Promise<JioSaavnSong[]>[] = validSeeds.map((seed) => {
 		const rawId = seed.id.value.replace(/^[^:]+:/, '');
 		return rawId
-			? client.getSongSuggestions(rawId, Math.ceil(taste.suggestionDensity / 2), language)
+			? client.getSongSuggestions(rawId, perSeedLimit, language)
 			: Promise.resolve([]);
 	});
 
-	for (const artistName of artistSeeds) {
+	for (const artistName of combinedArtistSeeds) {
 		recoCalls.push(
 			client
 				.createArtistStation(artistName, language)
-				.then((stationId) => client.getRadioSongs(stationId, 8, 1, language))
+				.then((stationId) => client.getRadioSongs(stationId, 12, 1, language))
 				.catch(() => [])
 		);
 	}
@@ -610,31 +624,66 @@ async function buildPersonalizedRecommendationSection(
 
 	const settled = await Promise.allSettled(recoCalls);
 	const seenIds = new Set<string>(validSeeds.map((s) => s.id.value));
-	const blendedTracks: Track[] = [];
+	const buckets: Track[][] = settled.map((res) => {
+		if (res.status !== 'fulfilled' || !Array.isArray(res.value)) return [];
+		return res.value
+			.map(mapSong)
+			.filter((track): track is Track => !!track && !taste.isTrackExcluded(track));
+	});
 
-	for (const res of settled) {
-		if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
-		for (const song of res.value) {
-			const track = mapSong(song);
-			if (!track || seenIds.has(track.id.value) || taste.isTrackExcluded(track)) {
-				continue;
+	// Interleave tracks round-robin across artist stations & song seeds so every seed contributes
+	const blendedTracks: Track[] = [];
+	let added = true;
+	let cursor = 0;
+	while (added && blendedTracks.length < taste.suggestionDensity) {
+		added = false;
+		for (const bucket of buckets) {
+			while (cursor < bucket.length) {
+				const candidate = bucket[cursor];
+				if (!candidate || seenIds.has(candidate.id.value)) {
+					cursor += 0;
+					// scan next valid inside bucket using index per bucket below
+					break;
+				}
+				break;
 			}
-			seenIds.add(track.id.value);
-			blendedTracks.push(track);
+		}
+		cursor++;
+	}
+	// Reset and interleave properly with per-bucket cursor
+	blendedTracks.length = 0;
+	const cursors = buckets.map(() => 0);
+	let progressed = true;
+	while (progressed && blendedTracks.length < taste.suggestionDensity) {
+		progressed = false;
+		for (let b = 0; b < buckets.length; b++) {
+			const bucket = buckets[b];
+			while (cursors[b] < bucket.length) {
+				const track = bucket[cursors[b]++];
+				if (seenIds.has(track.id.value)) continue;
+				seenIds.add(track.id.value);
+				blendedTracks.push(track);
+				progressed = true;
+				break;
+			}
 			if (blendedTracks.length >= taste.suggestionDensity) break;
 		}
-		if (blendedTracks.length >= taste.suggestionDensity) break;
 	}
 
 	if (blendedTracks.length === 0) {
 		return null;
 	}
 
-	const seedLabel = validSeeds[0]?.title ?? artistSeeds[0];
+	const seedLabels =
+		combinedArtistSeeds.length > 0
+			? combinedArtistSeeds.slice(0, 2).join(', ')
+			: (validSeeds[0]?.title ?? 'your taste');
 	const subtitle =
-		validSeeds.length > 1 || artistSeeds.length > 0
-			? `Blended from ${seedLabel} & your ${taste.seedMode} taste`
-			: `Inspired by ${seedLabel}`;
+		combinedArtistSeeds.length > 0
+			? `Based on ${seedLabels} & your listening`
+			: validSeeds.length > 1
+				? `Blended from ${seedLabels} & recent plays`
+				: `Inspired by ${seedLabels}`;
 
 	return createSection(
 		'recommended-for-you',
@@ -644,25 +693,56 @@ async function buildPersonalizedRecommendationSection(
 	);
 }
 
+async function fetchTagStationTracksSafe(
+	client: JioSaavnClient,
+	tag: string,
+	count: number,
+	language?: string
+): Promise<JioSaavnSong[]> {
+	try {
+		const stationId = await client.createTagStation(tag, language);
+		const songs = await client.getRadioSongs(stationId, count, 1, language);
+		if (Array.isArray(songs) && songs.length > 0) {
+			return songs;
+		}
+	} catch {
+		// Fall through to broader language fallback
+	}
+
+	if (language && !language.toLowerCase().includes('hindi')) {
+		try {
+			const stationId = await client.createTagStation(tag, 'hindi');
+			const songs = await client.getRadioSongs(stationId, count, 1, 'hindi');
+			if (Array.isArray(songs) && songs.length > 0) {
+				return songs;
+			}
+		} catch {
+			// Fall through
+		}
+	}
+
+	return [];
+}
+
 async function buildDaylistSection(
 	client: JioSaavnClient,
 	language?: string
 ): Promise<FeedSection | null> {
 	const profile = getTimeOfDayProfile();
 	const taste = useTasteProfileStore.getState();
-	try {
-		const stationId = await client.createTagStation(profile.tag, language);
-		const songs = await client.getRadioSongs(stationId, 14, 1, language);
-		const items: FeedItem[] = songs
-			.map(mapSong)
-			.filter((track): track is Track => !!track && !taste.isTrackExcluded(track))
-			.map((track) => ({ type: 'track' as const, data: track }));
+	const songs = await fetchTagStationTracksSafe(
+		client,
+		profile.tag,
+		taste.suggestionDensity,
+		language
+	);
+	const items: FeedItem[] = songs
+		.map(mapSong)
+		.filter((track): track is Track => !!track && !taste.isTrackExcluded(track))
+		.map((track) => ({ type: 'track' as const, data: track }));
 
-		if (items.length === 0) return null;
-		return createSection('daylist', profile.title, items, profile.subtitle);
-	} catch {
-		return null;
-	}
+	if (items.length === 0) return null;
+	return createSection('daylist', profile.title, items, profile.subtitle);
 }
 
 async function buildHomeFeed(client: JioSaavnClient, language?: string): Promise<HomeFeedData> {
@@ -744,17 +824,12 @@ async function buildHomeFeed(client: JioSaavnClient, language?: string): Promise
 		processedModuleKeys.add(moduleKey);
 	}
 
-	// ── Dynamic user recommendations & Daylist shelves ──────────────────────
-	const [recoResult, daylistResult] = await Promise.allSettled([
-		buildPersonalizedRecommendationSection(client, language),
-		buildDaylistSection(client, language),
-	]);
-
-	if (daylistResult.status === 'fulfilled' && daylistResult.value) {
-		sections.unshift(daylistResult.value);
-	}
-	if (recoResult.status === 'fulfilled' && recoResult.value) {
-		sections.unshift(recoResult.value);
+	// ── Dynamic user recommendations shelf ────────────────────────────────────
+	const recoSection = await buildPersonalizedRecommendationSection(client, language).catch(
+		() => null
+	);
+	if (recoSection) {
+		sections.unshift(recoSection);
 	}
 
 	if (
@@ -815,7 +890,12 @@ async function buildHomeFeed(client: JioSaavnClient, language?: string): Promise
 				const rawSongId = lastTrack.data.id.value.replace(/^[^:]+:/, '');
 				if (!rawSongId) return { sectionId: section.id, newItems: [] };
 
-				const suggestions = await client.getSongSuggestions(rawSongId, 20, language);
+				const targetTrackLimit = useTasteProfileStore.getState().suggestionDensity;
+				const suggestions = await client.getSongSuggestions(
+					rawSongId,
+					targetTrackLimit,
+					language
+				);
 				const raw = Array.isArray(suggestions) ? suggestions : [];
 
 				// Build the set of IDs already in this section for deduplication
@@ -825,6 +905,7 @@ async function buildHomeFeed(client: JioSaavnClient, language?: string): Promise
 						.map((item) => (item.type === 'track' ? item.data.id.value : ''))
 				);
 
+				const remainingSlots = Math.max(0, targetTrackLimit - existingIds.size);
 				const newItems: FeedItem[] = raw
 					.map((song) => {
 						const track = mapSong(song);
@@ -832,7 +913,8 @@ async function buildHomeFeed(client: JioSaavnClient, language?: string): Promise
 						existingIds.add(track.id.value);
 						return { type: 'track' as const, data: track } as FeedItem;
 					})
-					.filter((item): item is FeedItem => item !== null);
+					.filter((item): item is FeedItem => item !== null)
+					.slice(0, remainingSlots > 0 ? remainingSlots : targetTrackLimit);
 
 				return { sectionId: section.id, newItems };
 			})
@@ -893,6 +975,9 @@ async function buildFilteredHomeFeed(
 			);
 			if (artistSection) sections.push(artistSection);
 		}
+		if (sections.length === 0) {
+			return buildHomeFeed(client, language);
+		}
 		return {
 			sections: prioritizeSections(dedupeSections(sections)),
 			filterChips: DEFAULT_FILTER_CHIPS,
@@ -908,6 +993,9 @@ async function buildFilteredHomeFeed(
 		const sections: FeedSection[] = [];
 		if (daylistSection) sections.push(daylistSection);
 		if (recoSection) sections.push(recoSection);
+		if (sections.length === 0) {
+			return buildHomeFeed(client, language);
+		}
 		return {
 			sections: prioritizeSections(dedupeSections(sections)),
 			filterChips: DEFAULT_FILTER_CHIPS,
@@ -943,6 +1031,9 @@ async function buildFilteredHomeFeed(
 			);
 			if (artistSec) sections.push(artistSec);
 		}
+		if (sections.length === 0) {
+			return buildHomeFeed(client, language);
+		}
 		return {
 			sections: prioritizeSections(dedupeSections(sections)),
 			filterChips: DEFAULT_FILTER_CHIPS,
@@ -951,15 +1042,13 @@ async function buildFilteredHomeFeed(
 	}
 
 	const sections: FeedSection[] = [];
-	const [stationRes, playlistRes] = await Promise.allSettled([
-		client
-			.createTagStation(chipText, language)
-			.then((id) => client.getRadioSongs(id, 20, 1, language)),
+	const [stationSongs, playlistRes] = await Promise.allSettled([
+		fetchTagStationTracksSafe(client, chipText, taste.suggestionDensity, language),
 		client.searchPlaylistsWeb(`${chipText} hits`, 1, 15, language),
 	]);
 
-	if (stationRes.status === 'fulfilled' && stationRes.value.length > 0) {
-		const tracks = stationRes.value
+	if (stationSongs.status === 'fulfilled' && stationSongs.value.length > 0) {
+		const tracks = stationSongs.value
 			.map(mapSong)
 			.filter((track): track is Track => !!track && !taste.isTrackExcluded(track));
 		const tagSection = createSection(
@@ -969,6 +1058,26 @@ async function buildFilteredHomeFeed(
 			`Continuous ${chipText.toLowerCase()} mix`
 		);
 		if (tagSection) sections.push(tagSection);
+	} else if (playlistRes.status === 'fulfilled' && playlistRes.value.results.length > 0) {
+		try {
+			const firstPl = await client.getPlaylist(
+				playlistRes.value.results[0].id,
+				taste.suggestionDensity
+			);
+			const tracks = (firstPl.songs ?? [])
+				.map(mapSong)
+				.filter((track): track is Track => !!track && !taste.isTrackExcluded(track))
+				.slice(0, taste.suggestionDensity);
+			const plTrackSec = createSection(
+				`tag-${normalized}`,
+				`${chipText} Mix`,
+				tracks.map((track) => ({ type: 'track' as const, data: track })),
+				firstPl.title || `Curated ${chipText.toLowerCase()} tracks`
+			);
+			if (plTrackSec) sections.push(plTrackSec);
+		} catch {
+			// Fall through to playlist list below
+		}
 	}
 
 	if (playlistRes.status === 'fulfilled' && playlistRes.value.results.length > 0) {
