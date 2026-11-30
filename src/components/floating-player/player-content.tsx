@@ -28,10 +28,13 @@ export const PlayerContent = React.memo(function PlayerContent({
 }: PlayerContentProps) {
 	const { colors } = useAppTheme();
 	const titleStyle = useMemo(
-		() => ({ color: '#FFFFFF', fontWeight: '700' as const, fontSize: 13 }),
-		[]
+		() => ({ color: colors.onSurface, fontWeight: '700' as const, fontSize: 13 }),
+		[colors.onSurface]
 	);
-	const subtitleStyle = useMemo(() => ({ color: '#B3B3B3', fontSize: 11 }), []);
+	const subtitleStyle = useMemo(
+		() => ({ color: colors.onSurfaceVariant, fontSize: 11 }),
+		[colors.onSurfaceVariant]
+	);
 
 	const playPauseIcon = useCallback(
 		({ size, color }: { size: number; color: string }) =>
@@ -89,7 +92,7 @@ export const PlayerContent = React.memo(function PlayerContent({
 				<IconButton
 					icon={skipBackIcon}
 					size={18}
-					iconColor={'#FFFFFF'}
+					iconColor={colors.onSurface}
 					onPress={onSkipPrevious}
 					accessibilityLabel={'Skip to previous track'}
 					style={styles.controlButton}
@@ -97,9 +100,10 @@ export const PlayerContent = React.memo(function PlayerContent({
 				<IconButton
 					icon={playPauseIcon}
 					size={20}
-					iconColor={'#000000'}
+					iconColor={colors.onPrimary}
 					onPress={onPlayPause}
 					disabled={isLoading}
+					accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
 					style={[
 						styles.controlButton,
 						styles.primaryControlButton,
@@ -109,7 +113,7 @@ export const PlayerContent = React.memo(function PlayerContent({
 				<IconButton
 					icon={skipForwardIcon}
 					size={18}
-					iconColor={'#FFFFFF'}
+					iconColor={colors.onSurface}
 					onPress={onSkipNext}
 					accessibilityLabel={'Skip to next track'}
 					style={styles.controlButton}

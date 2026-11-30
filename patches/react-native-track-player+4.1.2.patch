@@ -1,5 +1,5 @@
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
-index b2409a0..c6da12a 100644
+index b2409a0..3d0ea5b 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
 @@ -38,6 +38,19 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
@@ -30,7 +30,61 @@ index b2409a0..c6da12a 100644
      }
  
      override fun onServiceConnected(name: ComponentName, service: IBinder) {
-@@ -134,6 +148,7 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -54,9 +68,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+             if (!::musicService.isInitialized) {
+                 val binder: MusicService.MusicBinder = service as MusicService.MusicBinder
+                 musicService = binder.service
+-                musicService.setupPlayer(playerOptions)
+-                playerSetUpPromise?.resolve(null)
+             }
++            musicService.setupPlayer(playerOptions)
++            playerSetUpPromise?.resolve(null)
++            playerSetUpPromise = null
+ 
+             isServiceBound = true
+         }
+@@ -72,18 +87,32 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+     }
+ 
+     /**
+-     * Checks wither service is bound, or rejects. Returns whether promise was rejected.
++     * Checks whether service is bound, or auto-attaches to a running MusicService instance
++     * (for Android Auto cold-start HeadlessJS calls). Returns whether promise was rejected.
+      */
+     private fun verifyServiceBoundOrReject(promise: Promise): Boolean {
+-        if (!isServiceBound) {
+-            promise.reject(
+-                "player_not_initialized",
+-                "The player is not initialized. Call setupPlayer first."
+-            )
+-            return true
++        if (isServiceBound && ::musicService.isInitialized) {
++            return false
+         }
+ 
+-        return false
++        val runningService = MusicService.getInstance()
++        if (runningService != null) {
++            musicService = runningService
++            isServiceBound = true
++            try {
++                Intent(context, MusicService::class.java).also { intent ->
++                    context.bindService(intent, this, Context.BIND_AUTO_CREATE)
++                }
++            } catch (_: Exception) {
++            }
++            return false
++        }
++
++        promise.reject(
++            "player_not_initialized",
++            "The player is not initialized. Call setupPlayer first."
++        )
++        return true
+     }
+ 
+     private fun bundleToTrack(bundle: Bundle): Track {
+@@ -134,6 +163,7 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
              this["CAPABILITY_SET_RATING"] = Capability.SET_RATING.ordinal
              this["CAPABILITY_JUMP_FORWARD"] = Capability.JUMP_FORWARD.ordinal
              this["CAPABILITY_JUMP_BACKWARD"] = Capability.JUMP_BACKWARD.ordinal
@@ -38,7 +92,46 @@ index b2409a0..c6da12a 100644
  
              // States
              this["STATE_NONE"] = State.None.state
-@@ -251,7 +266,7 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -161,16 +191,15 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+ 
+     @ReactMethod
+     fun setupPlayer(data: ReadableMap?, promise: Promise) {
+-        if (isServiceBound) {
+-            promise.reject(
+-                "player_already_initialized",
+-                "The player has already been initialized via setupPlayer."
+-            )
++        if (isServiceBound && ::musicService.isInitialized) {
++            promise.resolve(null)
+             return
+         }
+ 
++        val runningService = MusicService.getInstance()
+         // prevent crash Fatal Exception: android.app.RemoteServiceException$ForegroundServiceDidNotStartInTimeException
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && AppForegroundTracker.backgrounded) {
++        // unless MusicService is already alive via MediaBrowserService (Android Auto)
++        if (runningService == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && AppForegroundTracker.backgrounded) {
+             promise.reject(
+                 "android_cannot_setup_player_in_background",
+                 "On Android the app must be in the foreground when setting up the player."
+@@ -235,10 +264,12 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+         )
+ 
+         Intent(context, MusicService::class.java).also { intent ->
+-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-                context.startForegroundService(intent)
+-            } else {
+-                context.startService(intent)
++            if (runningService == null) {
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                    context.startForegroundService(intent)
++                } else {
++                    context.startService(intent)
++                }
+             }
+             context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+         }
+@@ -251,7 +282,7 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
      }
  
      @ReactMethod
@@ -47,7 +140,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          val options = Arguments.toBundle(data)
-@@ -261,10 +276,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -261,10 +292,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -60,7 +153,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -282,10 +297,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -282,10 +313,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } catch (exception: Exception) {
              rejectWithException(callback, exception)
          }
@@ -73,7 +166,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          if (data == null) {
              callback.resolve(null)
-@@ -298,17 +313,17 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -298,17 +329,17 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } else {
              callback.reject("invalid_track_object", "Track was not a dictionary type")
          }
@@ -95,7 +188,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          val inputIndexes = Arguments.toList(data)
          if (inputIndexes != null) {
-@@ -328,10 +343,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -328,10 +359,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
              musicService.remove(indexes)
          }
          callback.resolve(null)
@@ -108,7 +201,7 @@ index b2409a0..c6da12a 100644
          scope.launch {
              if (verifyServiceBoundOrReject(callback)) return@launch
  
-@@ -345,10 +360,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -345,10 +376,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
                  callback.resolve(null)
              }
@@ -121,7 +214,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          if (musicService.tracks.isEmpty())
-@@ -361,10 +376,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -361,10 +392,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -134,7 +227,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          if (musicService.tracks.isEmpty())
-@@ -372,18 +387,18 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -372,18 +403,18 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          musicService.clearNotificationMetadata()
          callback.resolve(null)
@@ -157,7 +250,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skip(index)
-@@ -393,10 +408,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -393,10 +424,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -170,7 +263,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skipToNext()
-@@ -406,10 +421,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -406,10 +437,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -183,7 +276,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skipToPrevious()
-@@ -419,10 +434,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -419,10 +450,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -196,7 +289,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.stop()
-@@ -430,136 +445,136 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -430,136 +461,136 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          musicService.clear()
  
          callback.resolve(null)
@@ -368,7 +461,7 @@ index b2409a0..c6da12a 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -569,61 +584,76 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -569,61 +600,110 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } catch (exception: Exception) {
              rejectWithException(callback, exception)
          }
@@ -445,6 +538,10 @@ index b2409a0..c6da12a 100644
          callback.resolve(Arguments.fromBundle(musicService.getPlayerStateBundle(musicService.state)))
 +    } }
 +
++    private fun resolveMusicService(): MusicService? {
++        return if (::musicService.isInitialized) musicService else MusicService.getInstance()
++    }
++
 +    @ReactMethod
 +    fun setBrowseResults(parentId: String, items: ReadableArray) {
 +        val bundles = mutableListOf<Bundle>()
@@ -457,11 +554,41 @@ index b2409a0..c6da12a 100644
 +                }
 +            }
 +        }
-+        musicService.sendBrowseResult(parentId, bundles)
++        resolveMusicService()?.sendBrowseResult(parentId, bundles)
++    }
++
++    @ReactMethod
++    fun setSearchResults(query: String, items: ReadableArray) {
++        val bundles = mutableListOf<Bundle>()
++        for (i in 0 until items.size()) {
++            val map = items.getMap(i)
++            if (map != null) {
++                val bundle = Arguments.toBundle(map)
++                if (bundle != null) {
++                    bundles.add(bundle)
++                }
++            }
++        }
++        resolveMusicService()?.sendSearchResult(query, bundles)
++    }
++
++    @ReactMethod
++    fun markAndroidAutoServiceReady() {
++        resolveMusicService()?.markJsPlaybackServiceReady()
++    }
++
++    @ReactMethod
++    fun notifyAndroidAutoBrowseTreeChanged(parentId: String?) {
++        resolveMusicService()?.notifyAndroidAutoBrowseTreeChanged(parentId)
++    }
++
++    @ReactMethod
++    fun setAndroidAutoPlaybackError(message: String?) {
++        resolveMusicService()?.setAndroidAutoPlaybackError(message)
      }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..f1a1cbf 100644
+index afa6b0f..d0352fd 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -10,6 +10,11 @@ import android.os.Build
@@ -476,7 +603,7 @@ index afa6b0f..f1a1cbf 100644
  import androidx.annotation.MainThread
  import androidx.core.app.NotificationCompat
  import androidx.core.app.NotificationCompat.PRIORITY_LOW
-@@ -30,22 +35,91 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
+@@ -30,22 +35,130 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
  import com.doublesymmetry.trackplayer.utils.BundleUtils
  import com.doublesymmetry.trackplayer.utils.BundleUtils.setRating
  import com.facebook.react.HeadlessJsTaskService
@@ -494,6 +621,8 @@ index afa6b0f..f1a1cbf 100644
  import com.google.android.exoplayer2.ui.R as ExoPlayerR
  import kotlinx.coroutines.*
  import kotlinx.coroutines.flow.flow
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.ConcurrentLinkedQueue
  import java.util.concurrent.TimeUnit
 +import java.util.concurrent.CopyOnWriteArraySet
  import kotlin.system.exitProcess
@@ -508,9 +637,20 @@ index afa6b0f..f1a1cbf 100644
      private val binder = MusicBinder()
      private val scope = MainScope()
      private var progressUpdateJob: Job? = null
-+    private val browseResults = mutableMapOf<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
++    private var wrappedMediaSession: MediaSessionCompat? = null
++    private val browseResults = ConcurrentHashMap<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
++    private val searchResults = ConcurrentHashMap<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
++    private val pendingJsEvents = ConcurrentLinkedQueue<PendingJsEvent>()
++    @Volatile
++    private var jsPlaybackServiceReady = false
 +    private val activeTasks: MutableSet<Int> = CopyOnWriteArraySet()
 +    private var headlessTaskRequested = false
++
++    private data class PendingJsEvent(
++        val event: String,
++        val data: Bundle?,
++        val listData: List<Bundle>? = null
++    )
 +
 +    private val reactNativeHost
 +        get() = (application as ReactApplication).reactNativeHost
@@ -548,15 +688,29 @@ index afa6b0f..f1a1cbf 100644
 +
 +    override fun onCreate() {
 +        super.onCreate()
++        instance = this
 +        val filter = IntentFilter()
 +        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
 +        filter.addAction(android.content.Intent.ACTION_HEADSET_PLUG)
 +        registerReceiver(receiver, filter)
++        // Initialize player & MediaSession token immediately so Android Auto
++        // always gets a valid sessionToken even on background cold-start bind.
++        setupPlayer(createDefaultAutoPlayerOptions())
 +    }
 +
 +    override fun onDestroy() {
 +        super.onDestroy()
-+        unregisterReceiver(receiver)
++        if (instance === this) {
++            instance = null
++        }
++        jsPlaybackServiceReady = false
++        pendingJsEvents.clear()
++        browseResults.clear()
++        searchResults.clear()
++        try {
++            unregisterReceiver(receiver)
++        } catch (_: Exception) {
++        }
 +        reactContext?.let { context ->
 +            HeadlessJsTaskContext.getInstance(context).removeTaskEventListener(this)
 +        }
@@ -566,10 +720,22 @@ index afa6b0f..f1a1cbf 100644
 +
 +        progressUpdateJob?.cancel()
 +    }
++
++    private fun createDefaultAutoPlayerOptions(): Bundle {
++        return Bundle().apply {
++            putBoolean(AUTO_HANDLE_INTERRUPTIONS, true)
++            putBoolean(AUTO_UPDATE_METADATA, true)
++            putDouble(MIN_BUFFER_KEY, 15.0)
++            putDouble(MAX_BUFFER_KEY, 50.0)
++            putDouble(PLAY_BUFFER_KEY, 2.5)
++            putDouble(BACK_BUFFER_KEY, 30.0)
++            putDouble(MAX_CACHE_SIZE_KEY, (512 * 1024).toDouble())
++        }
++    }
  
      /**
       * Use [appKilledPlaybackBehavior] instead.
-@@ -94,7 +168,10 @@ class MusicService : HeadlessJsTaskService() {
+@@ -94,7 +207,10 @@ class MusicService : HeadlessJsTaskService() {
      private var compactCapabilities: List<Capability> = emptyList()
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -581,7 +747,19 @@ index afa6b0f..f1a1cbf 100644
          startAndStopEmptyNotificationToAvoidANR()
          return START_STICKY
      }
-@@ -157,6 +234,83 @@ class MusicService : HeadlessJsTaskService() {
+@@ -128,7 +244,10 @@ class MusicService : HeadlessJsTaskService() {
+     @MainThread
+     fun setupPlayer(playerOptions: Bundle?) {
+         if (this::player.isInitialized) {
+-            print("Player was initialized. Prevent re-initializing again")
++            playerOptions?.let {
++                player.automaticallyUpdateNotificationMetadata = it.getBoolean(AUTO_UPDATE_METADATA, true)
++                player.playerOptions.handleAudioFocus = it.getBoolean(AUTO_HANDLE_INTERRUPTIONS, true)
++            }
+             return
+         }
+ 
+@@ -157,6 +276,107 @@ class MusicService : HeadlessJsTaskService() {
          val automaticallyUpdateNotificationMetadata = playerOptions?.getBoolean(AUTO_UPDATE_METADATA, true) ?: true
  
          player = QueuedAudioPlayer(this@MusicService, playerConfig, bufferConfig, cacheConfig)
@@ -606,10 +784,24 @@ index afa6b0f..f1a1cbf 100644
 +        }
 +
 +        if (mediaSession != null) {
++            wrappedMediaSession = mediaSession
 +            // Expose the session token to Android Auto
-+            sessionToken = mediaSession.sessionToken
++            if (sessionToken == null) {
++                sessionToken = mediaSession.sessionToken
++            }
 +
-+            // Wrap the MediaSession callback to intercept Android Auto play requests
++            // Reserve space for Previous/Next controls on Android Auto head units
++            try {
++                val sessionExtras = Bundle().apply {
++                    putBoolean("com.google.android.gms.car.media.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS", true)
++                    putBoolean("com.google.android.gms.car.media.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT", true)
++                }
++                mediaSession.setExtras(sessionExtras)
++            } catch (e: Exception) {
++                Timber.w(e, "Failed to set Android Auto MediaSession extras")
++            }
++
++            // Wrap the MediaSession callback to intercept Android Auto play & voice search requests
 +            try {
 +                val implField = mediaSession.javaClass.getDeclaredField("mImpl")
 +                implField.isAccessible = true
@@ -624,7 +816,13 @@ index afa6b0f..f1a1cbf 100644
 +                        emitAndroidAutoPlayId(mediaId)
 +                    }
 +
-+                    override fun onPlay() { originalCallback?.onPlay() }
++                    override fun onPlay() {
++                        if (safeAndroidAutoTracks().isEmpty()) {
++                            emitAndroidAutoPlayId(RESUME_LAST_ID)
++                            return
++                        }
++                        originalCallback?.onPlay()
++                    }
 +                    override fun onPause() { originalCallback?.onPause() }
 +                    override fun onSkipToNext() { emit(MusicEvents.BUTTON_SKIP_NEXT) }
 +                    override fun onSkipToPrevious() { emit(MusicEvents.BUTTON_SKIP_PREVIOUS) }
@@ -639,7 +837,9 @@ index afa6b0f..f1a1cbf 100644
 +                    override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
 +                        return originalCallback?.onMediaButtonEvent(mediaButtonEvent) ?: super.onMediaButtonEvent(mediaButtonEvent)
 +                    }
-+                    override fun onPlayFromSearch(query: String?, extras: Bundle?) { originalCallback?.onPlayFromSearch(query, extras) }
++                    override fun onPlayFromSearch(query: String?, extras: Bundle?) {
++                        emitAndroidAutoSearchPlay(query)
++                    }
 +                    override fun onPlayFromUri(uri: Uri?, extras: Bundle?) { originalCallback?.onPlayFromUri(uri, extras) }
 +                    override fun onSkipToQueueItem(id: Long) {
 +                        if (playAndroidAutoNativeQueueIndex(id.toInt())) return
@@ -650,7 +850,9 @@ index afa6b0f..f1a1cbf 100644
 +                        if (playAndroidAutoNativeMediaId(mediaId)) return
 +                        emitAndroidAutoPlayId(mediaId)
 +                    }
-+                    override fun onPrepareFromSearch(query: String?, extras: Bundle?) { originalCallback?.onPrepareFromSearch(query, extras) }
++                    override fun onPrepareFromSearch(query: String?, extras: Bundle?) {
++                        emitAndroidAutoSearchPlay(query)
++                    }
 +                    override fun onPrepareFromUri(uri: Uri?, extras: Bundle?) { originalCallback?.onPrepareFromUri(uri, extras) }
 +                    override fun onSetPlaybackSpeed(speed: Float) { originalCallback?.onSetPlaybackSpeed(speed) }
 +                    override fun onSetCaptioningEnabled(enabled: Boolean) { originalCallback?.onSetCaptioningEnabled(enabled) }
@@ -665,7 +867,7 @@ index afa6b0f..f1a1cbf 100644
          player.automaticallyUpdateNotificationMetadata = automaticallyUpdateNotificationMetadata
          observeEvents()
          setupForegrounding()
-@@ -292,22 +446,26 @@ class MusicService : HeadlessJsTaskService() {
+@@ -292,22 +512,26 @@ class MusicService : HeadlessJsTaskService() {
      fun add(tracks: List<Track>) {
          val items = tracks.map { it.toAudioItem() }
          player.add(items)
@@ -692,7 +894,7 @@ index afa6b0f..f1a1cbf 100644
      }
  
      @MainThread
-@@ -318,11 +476,13 @@ class MusicService : HeadlessJsTaskService() {
+@@ -318,11 +542,13 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun remove(indexes: List<Int>) {
          player.remove(indexes)
@@ -706,7 +908,7 @@ index afa6b0f..f1a1cbf 100644
      }
  
      @MainThread
-@@ -353,6 +513,7 @@ class MusicService : HeadlessJsTaskService() {
+@@ -353,6 +579,7 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun skip(index: Int) {
          player.jumpToItem(index)
@@ -714,7 +916,7 @@ index afa6b0f..f1a1cbf 100644
      }
  
      @MainThread
-@@ -739,11 +900,32 @@ class MusicService : HeadlessJsTaskService() {
+@@ -739,79 +966,475 @@ class MusicService : HeadlessJsTaskService() {
          return bundle
      }
  
@@ -722,62 +924,114 @@ index afa6b0f..f1a1cbf 100644
 +        return reactContext ?: com.doublesymmetry.trackplayer.module.MusicModule.getReactContext()
 +    }
 +
-+    @MainThread
+     @MainThread
+-    private fun emit(event: String, data: Bundle? = null) {
+-        reactNativeHost.reactInstanceManager.currentReactContext
+-            ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+-            ?.emit(event, data?.let { Arguments.fromBundle(it) })
 +    private fun emitToReactContext(context: ReactContext, event: String, data: Bundle? = null) {
 +        context
 +            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
 +            .emit(event, data?.let { Arguments.fromBundle(it) })
-+    }
-+
+     }
+ 
      @MainThread
-     private fun emit(event: String, data: Bundle? = null) {
+-    private fun emitList(event: String, data: List<Bundle> = emptyList()) {
++    private fun emitToReactContextList(context: ReactContext, event: String, data: List<Bundle>) {
+         val payload = Arguments.createArray()
+         data.forEach { payload.pushMap(Arguments.fromBundle(it)) }
+-
 -        reactNativeHost.reactInstanceManager.currentReactContext
 -            ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
--            ?.emit(event, data?.let { Arguments.fromBundle(it) })
+-            ?.emit(event, payload)
++        context
++            .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
++            .emit(event, payload)
+     }
+ 
+-    override fun getTaskConfig(intent: Intent?): HeadlessJsTaskConfig {
+-        return HeadlessJsTaskConfig(TASK_KEY, Arguments.createMap(), 0, true)
++    private fun isAndroidAutoEvent(event: String): Boolean {
++        return event == "remote-browse" ||
++            event == "remote-play-id" ||
++            event == "remote-search" ||
++            event == "remote-search-play"
+     }
+ 
+     @MainThread
+-    override fun onBind(intent: Intent): IBinder {
+-        return binder
++    private fun emit(event: String, data: Bundle? = null) {
 +        val context = resolveReactContext()
-+        if (context != null) {
++        if (context != null && (jsPlaybackServiceReady || !isAndroidAutoEvent(event))) {
 +            emitToReactContext(context, event, data)
 +            return
 +        }
 +
++        if (isAndroidAutoEvent(event)) {
++            pendingJsEvents.offer(PendingJsEvent(event, data?.let { Bundle(it) }))
++        }
 +        ensureHeadlessJsTask()
-+        runWhenReactContextReady { readyContext ->
-+            scope.launch {
-+                delay(REACT_EVENT_REPLAY_DELAY_MS)
-+                emitToReactContext(readyContext, event, data)
++        if (!isAndroidAutoEvent(event)) {
++            runWhenReactContextReady { readyContext ->
++                scope.launch {
++                    delay(REACT_EVENT_REPLAY_DELAY_MS)
++                    emitToReactContext(readyContext, event, data)
++                }
 +            }
 +        }
      }
  
      @MainThread
-@@ -751,62 +933,327 @@ class MusicService : HeadlessJsTaskService() {
-         val payload = Arguments.createArray()
-         data.forEach { payload.pushMap(Arguments.fromBundle(it)) }
- 
--        reactNativeHost.reactInstanceManager.currentReactContext
--            ?.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
--            ?.emit(event, payload)
+-    override fun onTaskRemoved(rootIntent: Intent?) {
+-        super.onTaskRemoved(rootIntent)
+-
+-        if (!::player.isInitialized) return
++    private fun emitList(event: String, data: List<Bundle> = emptyList()) {
 +        val context = resolveReactContext()
 +        if (context != null) {
-+            context
-+                .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-+                .emit(event, payload)
++            emitToReactContextList(context, event, data)
 +            return
 +        }
-+
+ 
+-        when (appKilledPlaybackBehavior) {
+-            AppKilledPlaybackBehavior.PAUSE_PLAYBACK -> player.pause()
+-            AppKilledPlaybackBehavior.STOP_PLAYBACK_AND_REMOVE_NOTIFICATION -> {
+-                player.clear()
+-                player.stop()
 +        ensureHeadlessJsTask()
 +        runWhenReactContextReady { readyContext ->
 +            scope.launch {
 +                delay(REACT_EVENT_REPLAY_DELAY_MS)
-+                readyContext
-+                    .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-+                    .emit(event, payload)
++                emitToReactContextList(readyContext, event, data)
 +            }
 +        }
++    }
+ 
+-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+-                    stopForeground(STOP_FOREGROUND_REMOVE)
++    fun markJsPlaybackServiceReady() {
++        UiThreadUtil.runOnUiThread {
++            jsPlaybackServiceReady = true
++            val context = resolveReactContext() ?: return@runOnUiThread
++            while (true) {
++                val pending = pendingJsEvents.poll() ?: break
++                if (pending.listData != null) {
++                    emitToReactContextList(context, pending.event, pending.listData)
+                 } else {
+-                    @Suppress("DEPRECATION")
+-                    stopForeground(true)
++                    emitToReactContext(context, pending.event, pending.data)
+                 }
+-
+-                stopSelf()
+-                exitProcess(0)
+             }
+-            else -> {}
+         }
      }
  
--    override fun getTaskConfig(intent: Intent?): HeadlessJsTaskConfig {
-+    @MainThread
+     @MainThread
 +    override fun onBind(intent: Intent): IBinder? {
 +        if (SERVICE_INTERFACE == intent.action) {
 +            return super.onBind(intent)
@@ -789,34 +1043,43 @@ index afa6b0f..f1a1cbf 100644
 +        // No-op. The media browser service owns its own lifetime.
 +    }
 +
-+    override fun onHeadlessJsTaskFinish(taskId: Int) {
+     override fun onHeadlessJsTaskFinish(taskId: Int) {
+-        // This is empty so ReactNative doesn't kill this service
 +        activeTasks.remove(taskId)
 +        // Keep the media browser service alive while Android Auto is connected.
 +    }
 +
 +        fun getTaskConfig(intent: Intent?): HeadlessJsTaskConfig? {
-         return HeadlessJsTaskConfig(TASK_KEY, Arguments.createMap(), 0, true)
++        return HeadlessJsTaskConfig(TASK_KEY, Arguments.createMap(), 0, true)
      }
  
      @MainThread
--    override fun onBind(intent: Intent): IBinder {
--        return binder
+-    override fun onDestroy() {
+-        super.onDestroy()
+-        if (::player.isInitialized) {
+-            player.destroy()
+-        }
 +    private fun emitAndroidAutoPlayId(mediaId: String?) {
 +        val bundle = Bundle()
 +        bundle.putString("mediaId", mediaId)
 +        emit("remote-play-id", bundle)
++    }
+ 
+-        progressUpdateJob?.cancel()
++    @MainThread
++    private fun emitAndroidAutoSearchPlay(query: String?) {
++        val bundle = Bundle()
++        bundle.putString("query", query ?: "")
++        emit("remote-search-play", bundle)
      }
  
      @MainThread
--    override fun onTaskRemoved(rootIntent: Intent?) {
--        super.onTaskRemoved(rootIntent)
 +    private fun playAndroidAutoNativeMediaId(mediaId: String?): Boolean {
 +        if (mediaId == null || !mediaId.startsWith(TRACK_ID_PREFIX)) return false
 +        val index = mediaId.removePrefix(TRACK_ID_PREFIX).toIntOrNull() ?: return false
 +        return playAndroidAutoNativeQueueIndex(index)
 +    }
- 
--        if (!::player.isInitialized) return
++
 +    @MainThread
 +    private fun playAndroidAutoNativeQueueIndex(index: Int): Boolean {
 +        if (!::player.isInitialized || index !in tracks.indices) return false
@@ -825,23 +1088,20 @@ index afa6b0f..f1a1cbf 100644
 +        notifyAndroidAutoBrowseTreeChanged()
 +        return true
 +    }
- 
--        when (appKilledPlaybackBehavior) {
--            AppKilledPlaybackBehavior.PAUSE_PLAYBACK -> player.pause()
--            AppKilledPlaybackBehavior.STOP_PLAYBACK_AND_REMOVE_NOTIFICATION -> {
--                player.clear()
--                player.stop()
++
 +    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? {
 +        ensureHeadlessJsTask()
-+        return BrowserRoot("root", null)
++        val extras = Bundle().apply {
++            putBoolean("android.media.browse.SEARCH_SUPPORTED", true)
++            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
++            putBoolean("android.media.browse.AUTO_TABS_OPT_IN_HINT", true)
++            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
++            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
++        }
++        val isRecent = rootHints?.getBoolean("android.service.media.extra.RECENT", false) == true
++        return BrowserRoot(if (isRecent) RECENT_ID else ROOT_ID, extras)
 +    }
- 
--                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
--                    stopForeground(STOP_FOREGROUND_REMOVE)
--                } else {
--                    @Suppress("DEPRECATION")
--                    stopForeground(true)
--                }
++
 +    override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
 +        ensureHeadlessJsTask()
 +        result.detach()
@@ -855,33 +1115,86 @@ index afa6b0f..f1a1cbf 100644
 +            pendingResult.sendResult(buildAndroidAutoBrowseItems(parentId))
 +        }
 +    }
- 
--                stopSelf()
--                exitProcess(0)
++
++    override fun onSearch(
++        query: String,
++        extras: Bundle?,
++        result: Result<MutableList<MediaBrowserCompat.MediaItem>>
++    ) {
++        ensureHeadlessJsTask()
++        result.detach()
++        searchResults[query] = result
++        val bundle = Bundle()
++        bundle.putString("query", query)
++        emit("remote-search", bundle)
++        scope.launch {
++            delay(BROWSE_RESULT_TIMEOUT_MS)
++            val pendingResult = searchResults.remove(query) ?: return@launch
++            pendingResult.sendResult(mutableListOf())
++        }
++    }
++
 +    fun sendBrowseResult(parentId: String, items: List<Bundle>) {
 +        val result = browseResults.remove(parentId) ?: return
-+        val mediaItems = items.map {
++        result.sendResult(buildMediaItemsFromBundles(items))
++    }
++
++    fun sendSearchResult(query: String, items: List<Bundle>) {
++        val result = searchResults.remove(query) ?: return
++        result.sendResult(buildMediaItemsFromBundles(items))
++    }
++
++    private fun buildMediaItemsFromBundles(items: List<Bundle>): MutableList<MediaBrowserCompat.MediaItem> {
++        return items.map {
 +            val extras = Bundle()
-+            if (it.containsKey("gridBrowsable") && it.getBoolean("gridBrowsable")) {
-+                extras.putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
-+                extras.putInt("android.media.extras.CONTENT_STYLE_BROWSABLE_HINT", 2)
++            if (it.containsKey("gridBrowsable")) {
++                val style = if (it.getBoolean("gridBrowsable")) 2 else 1
++                extras.putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", style)
++                extras.putInt("android.media.extras.CONTENT_STYLE_BROWSABLE_HINT", style)
 +            }
-+            if (it.containsKey("gridPlayable") && it.getBoolean("gridPlayable")) {
-+                extras.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
-+                extras.putInt("android.media.extras.CONTENT_STYLE_PLAYABLE_HINT", 2)
-             }
--            else -> {}
++            if (it.containsKey("gridPlayable")) {
++                val style = if (it.getBoolean("gridPlayable")) 2 else 1
++                extras.putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", style)
++                extras.putInt("android.media.extras.CONTENT_STYLE_PLAYABLE_HINT", style)
++            }
++            val groupTitle = it.getString("groupTitle")
++            if (!groupTitle.isNullOrBlank()) {
++                extras.putString("android.media.browse.CONTENT_STYLE_GROUP_TITLE_HINT", groupTitle)
++                extras.putString("android.media.extras.CONTENT_STYLE_GROUP_TITLE_HINT", groupTitle)
++            }
++            if (it.getBoolean("singleItem", false)) {
++                extras.putBoolean("android.media.browse.CONTENT_STYLE_SINGLE_ITEM_HINT", true)
++            }
++            val iconUri = it.getString("iconUri")
++                ?.trim()
++                ?.takeIf { uriStr -> uriStr.isNotEmpty() }
++                ?.let { uriStr -> Uri.parse(uriStr) }
 +            val description = MediaDescriptionCompat.Builder()
 +                .setMediaId(it.getString("id"))
 +                .setTitle(it.getString("title"))
 +                .setSubtitle(it.getString("subtitle"))
-+                .setIconUri(it.getString("iconUri")?.let { uriStr -> android.net.Uri.parse(uriStr) })
++                .setIconUri(iconUri)
 +                .setExtras(extras)
 +                .build()
-+            val flags = if (it.getBoolean("browsable", false)) MediaBrowserCompat.MediaItem.FLAG_BROWSABLE else MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
++            val flags = if (it.getBoolean("browsable", false)) {
++                MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
++            } else {
++                MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
++            }
 +            MediaBrowserCompat.MediaItem(description, flags)
 +        }.toMutableList()
-+        result.sendResult(mediaItems)
++    }
++
++    fun setAndroidAutoPlaybackError(message: String?) {
++        UiThreadUtil.runOnUiThread {
++            val session = wrappedMediaSession ?: return@runOnUiThread
++            if (message.isNullOrBlank()) return@runOnUiThread
++            val state = PlaybackStateCompat.Builder()
++                .setState(PlaybackStateCompat.STATE_ERROR, 0L, 0f)
++                .setErrorMessage(PlaybackStateCompat.ERROR_CODE_ACTION_ABORTED, message)
++                .build()
++            session.setPlaybackState(state)
++        }
 +    }
 +
 +    private fun buildAndroidAutoBrowseItems(parentId: String): MutableList<MediaBrowserCompat.MediaItem> {
@@ -889,12 +1202,9 @@ index afa6b0f..f1a1cbf 100644
 +            ROOT_ID -> buildAndroidAutoRootItems()
 +            QUEUE_ID -> buildAndroidAutoQueueItems()
 +            else -> buildAndroidAutoUnavailableItems()
-         }
-     }
- 
--    @MainThread
--    override fun onHeadlessJsTaskFinish(taskId: Int) {
--        // This is empty so ReactNative doesn't kill this service
++        }
++    }
++
 +    private fun buildAndroidAutoRootItems(): MutableList<MediaBrowserCompat.MediaItem> {
 +        val items = mutableListOf<MediaBrowserCompat.MediaItem>()
 +        val queue = safeAndroidAutoTracks()
@@ -929,13 +1239,8 @@ index afa6b0f..f1a1cbf 100644
 +        }
 +
 +        return items
-     }
- 
--    @MainThread
--    override fun onDestroy() {
--        super.onDestroy()
--        if (::player.isInitialized) {
--            player.destroy()
++    }
++
 +    private fun buildAndroidAutoQueueItems(): MutableList<MediaBrowserCompat.MediaItem> {
 +        val queue = safeAndroidAutoTracks()
 +        if (queue.isEmpty()) {
@@ -947,9 +1252,8 @@ index afa6b0f..f1a1cbf 100644
 +                    browsable = true
 +                )
 +            )
-         }
- 
--        progressUpdateJob?.cancel()
++        }
++
 +        return queue.mapIndexed { index, track -> androidAutoTrackItem(index, track) }.toMutableList()
 +    }
 +
@@ -1012,8 +1316,13 @@ index afa6b0f..f1a1cbf 100644
 +        return MediaBrowserCompat.MediaItem(description, flags)
 +    }
 +
-+    private fun notifyAndroidAutoBrowseTreeChanged() {
-+        notifyChildrenChanged(QUEUE_ID)
++    fun notifyAndroidAutoBrowseTreeChanged(parentId: String? = null) {
++        if (!parentId.isNullOrBlank()) {
++            notifyChildrenChanged(parentId)
++        } else {
++            notifyChildrenChanged(QUEUE_ID)
++            notifyChildrenChanged(ROOT_ID)
++        }
 +    }
 +
 +    private fun ensureHeadlessJsTask() {
@@ -1105,20 +1414,31 @@ index afa6b0f..f1a1cbf 100644
 +        if (!headlessTaskRequested) {
 +            manager.createReactContextInBackground()
 +        }
-     }
- 
--    @MainThread
++    }
++
      inner class MusicBinder : Binder() {
          val service = this@MusicService
      }
-@@ -825,6 +1272,15 @@ class MusicService : HeadlessJsTaskService() {
+ 
+     companion object {
++        @Volatile
++        private var instance: MusicService? = null
++
++        fun getInstance(): MusicService? = instance
++
+         const val EMPTY_NOTIFICATION_ID = 1
+         const val STATE_KEY = "state"
+         const val ERROR_KEY  = "error"
+@@ -825,6 +1448,17 @@ class MusicService : HeadlessJsTaskService() {
  
          const val TASK_KEY = "TrackPlayer"
  
 +        const val ROOT_ID = "root"
++        const val RECENT_ID = "__recent__"
 +        const val QUEUE_ID = "queue"
 +        const val OPEN_APP_ID = "android_auto_open_app"
 +        const val EMPTY_QUEUE_ID = "android_auto_empty_queue"
++        const val RESUME_LAST_ID = "android_auto_resume_last"
 +        const val TRACK_ID_PREFIX = "android_auto_native_track:"
 +        const val ROOT_TRACK_PREVIEW_LIMIT = 6
 +        const val BROWSE_RESULT_TIMEOUT_MS = 5000L

@@ -28,17 +28,21 @@ interface FeedCarouselProps {
 export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarouselProps) {
 	const { colors } = useAppTheme();
 	const uiStyle = useUIStyle();
+	const isNeo = uiStyle === 'neo';
 	const glowPulse = useSharedValue(0.55);
 	const glowSweep = useSharedValue(0);
 
 	useEffect(() => {
+		if (!isNeo) {
+			return;
+		}
 		glowPulse.value = withRepeat(
 			withSequence(withTiming(1, { duration: 1200 }), withTiming(0.72, { duration: 1200 })),
 			-1,
 			true
 		);
 		glowSweep.value = withRepeat(withTiming(1, { duration: 2200 }), -1, true);
-	}, [glowPulse, glowSweep]);
+	}, [isNeo, glowPulse, glowSweep]);
 
 	const glowStyle = useAnimatedStyle(() => ({
 		opacity: 0.22 + glowPulse.value * 0.18,
@@ -81,7 +85,6 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 		if (!isShuffled) toggleShuffle();
 	}, [trackItems, setQueue, isShuffled, toggleShuffle]);
 
-	const isNeo = uiStyle === 'neo';
 	const containerStyle = useMemo(() => {
 		switch (uiStyle) {
 			case 'neo':

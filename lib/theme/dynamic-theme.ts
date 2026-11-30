@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useMaterial3Theme } from '@pchmn/expo-material3-theme';
-import { useAccentColor } from '@/src/application/state/settings-store';
+import { useAccentColor, useOledPitchBlack } from '@/src/application/state/settings-store';
 import { useColorScheme } from '@/src/hooks/use-color-scheme';
 import { MD3DarkTheme, MD3LightTheme, adaptNavigationTheme } from 'react-native-paper';
 import {
@@ -51,6 +51,7 @@ export function useDynamicTheme() {
 	const colorScheme = useColorScheme();
 	const isDark = colorScheme === 'dark';
 	const accentColor = useAccentColor();
+	const oledPitchBlack = useOledPitchBlack();
 
 	const {
 		theme: dynamicTheme,
@@ -76,24 +77,34 @@ export function useDynamicTheme() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [accentColor]);
 
-	const baseColors = dynamicTheme
-		? isDark
-			? dynamicTheme.dark
-			: dynamicTheme.light
-		: isDark
-			? M3Colors.dark
-			: M3Colors.light;
+	// Keep Spotify-clean neutral surfaces (or OLED pitch black) consistent across light/dark,
+	// while taking primary/accent tokens from Material 3 dynamic theming when available.
+	const staticPalette = isDark ? M3Colors.dark : M3Colors.light;
+	const dynamicPalette = dynamicTheme ? (isDark ? dynamicTheme.dark : dynamicTheme.light) : null;
 
-	const colors = isDark
+	const baseColors = dynamicPalette
 		? {
-				...baseColors,
-				...OLED_OVERRIDE,
-				elevation: {
-					...baseColors.elevation,
-					...OLED_OVERRIDE.elevation,
-				},
+				...staticPalette,
+				primary: accentColor ?? dynamicPalette.primary,
+				onPrimary: dynamicPalette.onPrimary,
+				primaryContainer: dynamicPalette.primaryContainer,
+				onPrimaryContainer: dynamicPalette.onPrimaryContainer,
+				surfaceTint: accentColor ?? dynamicPalette.primary,
+				inversePrimary: accentColor ?? dynamicPalette.inversePrimary,
 			}
-		: baseColors;
+		: staticPalette;
+
+	const colors =
+		isDark && oledPitchBlack
+			? {
+					...baseColors,
+					...OLED_OVERRIDE,
+					elevation: {
+						...baseColors.elevation,
+						...OLED_OVERRIDE.elevation,
+					},
+				}
+			: baseColors;
 
 	const paperTheme = createPaperTheme(colors as unknown as M3ColorScheme, isDark);
 

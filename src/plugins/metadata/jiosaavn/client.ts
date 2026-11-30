@@ -8,6 +8,9 @@ import type {
 	JioSaavnArtistPageDetails,
 	JioSaavnArtistSearchResponse,
 	JioSaavnAuthTokenResponse,
+	JioSaavnAutocompleteResponse,
+	JioSaavnBrowseModulesResponse,
+	JioSaavnFeaturedPlaylistsResponse,
 	JioSaavnGlobalSearchResponse,
 	JioSaavnLaunchData,
 	JioSaavnPagedResults,
@@ -265,6 +268,64 @@ export class JioSaavnClient {
 
 	getLaunchData(language?: string, signal?: AbortSignal): Promise<JioSaavnLaunchData> {
 		return this._webGet<JioSaavnLaunchData>('webapi.getLaunchData', {}, { language, signal });
+	}
+
+	autocompleteGet(
+		query: string,
+		language?: string,
+		signal?: AbortSignal
+	): Promise<JioSaavnAutocompleteResponse> {
+		return this._webGet<JioSaavnAutocompleteResponse>(
+			'autocomplete.get',
+			{ query, cc: 'in' },
+			{ language, signal, ttlMs: 2 * 60 * 1000 }
+		);
+	}
+
+	getBrowseModules(
+		language?: string,
+		signal?: AbortSignal
+	): Promise<JioSaavnBrowseModulesResponse> {
+		return this._webGet<JioSaavnBrowseModulesResponse>(
+			'content.getBrowseModules',
+			{},
+			{ language, signal }
+		);
+	}
+
+	getFeaturedPlaylists(
+		page = 1,
+		limit = 20,
+		language?: string,
+		signal?: AbortSignal
+	): Promise<JioSaavnFeaturedPlaylistsResponse> {
+		return this._webGet<JioSaavnFeaturedPlaylistsResponse>(
+			'content.getFeaturedPlaylists',
+			{ p: page, n: limit },
+			{ language, signal }
+		);
+	}
+
+	async createTagStation(
+		tagName: string,
+		language?: string,
+		signal?: AbortSignal
+	): Promise<string> {
+		const primaryLang = language?.split(',')[0]?.trim().toLowerCase() || 'hindi';
+		const payload = await this._webGet<JioSaavnRadioStationResponse>(
+			'webradio.createTagStation',
+			{
+				name: tagName,
+				language: primaryLang,
+			},
+			{ language, signal }
+		);
+
+		if (!payload.stationid) {
+			throw new Error(payload.error || 'JioSaavn tag station was not found');
+		}
+
+		return payload.stationid;
 	}
 
 	async createArtistStation(

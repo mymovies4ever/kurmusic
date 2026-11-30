@@ -1,3 +1,4 @@
+const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
 
 const config = getDefaultConfig(__dirname);
@@ -11,6 +12,27 @@ config.resolver = {
 	...config.resolver,
 	assetExts: [...config.resolver.assetExts.filter((ext) => ext !== 'svg'), 'wasm'],
 	sourceExts: [...config.resolver.sourceExts, 'svg'],
+	resolveRequest: (context, moduleName, platform) => {
+		if (platform === 'web' && moduleName === 'shaka-player/dist/shaka-player.ui') {
+			return {
+				filePath: path.resolve(__dirname, 'lib/shims/shaka-player.web.js'),
+				type: 'sourceFile',
+			};
+		}
+		if (platform === 'web' && moduleName === '@lottiefiles/dotlottie-react') {
+			return {
+				filePath: path.resolve(__dirname, 'lib/shims/dotlottie-react.web.js'),
+				type: 'sourceFile',
+			};
+		}
+		if (platform === 'web' && moduleName === '@react-native-cookies/cookies') {
+			return {
+				filePath: path.resolve(__dirname, 'lib/shims/react-native-cookies.web.js'),
+				type: 'sourceFile',
+			};
+		}
+		return context.resolveRequest(context, moduleName, platform);
+	},
 };
 
 config.server = {

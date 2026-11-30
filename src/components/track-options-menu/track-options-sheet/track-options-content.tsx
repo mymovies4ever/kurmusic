@@ -18,7 +18,9 @@ import type { TrackAction } from '@/src/domain/actions/track-action';
 import { getBestArtwork } from '@/src/domain/value-objects/artwork';
 import { getArtistNames } from '@/src/domain/entities/track';
 import { useTrackOptionsActions } from '@/src/application/state/track-options-store';
+import { useTasteProfileStore } from '@/src/application/state/taste-profile-store';
 import { useTrackActionExecutor } from '@/src/hooks/use-track-action-executor';
+import { useToast } from '@/src/hooks/use-toast';
 import type { TrackOptionsContentProps } from './types';
 import { ActionSheetItem } from './action-sheet-item';
 import { styles } from './styles';
@@ -36,6 +38,10 @@ export function TrackOptionsContent({
 	onClose,
 }: TrackOptionsContentProps) {
 	const { colors } = useAppTheme();
+	const { info } = useToast();
+	const excludeTrack = useTasteProfileStore((s) => s.excludeTrack);
+	const isTrackExcluded = useTasteProfileStore((s) => s.isTrackExcluded);
+	const unexcludeTrack = useTasteProfileStore((s) => s.unexcludeTrack);
 
 	const actions = useTrackOptionsActions();
 	const { executeAction } = useTrackActionExecutor({
@@ -80,6 +86,18 @@ export function TrackOptionsContent({
 		},
 		[executeAction, onClose]
 	);
+
+	const excluded = isTrackExcluded(track);
+	const handleToggleExclude = useCallback(() => {
+		if (excluded) {
+			unexcludeTrack(track.id.value);
+			info('Included in suggestions', track.title);
+		} else {
+			excludeTrack(track.id.value);
+			info('Excluded from suggestions', track.title);
+		}
+		onClose();
+	}, [excluded, excludeTrack, unexcludeTrack, track.id.value, track.title, info, onClose]);
 
 	const artwork = getBestArtwork(track.artwork, 56);
 	const artistNames = getArtistNames(track);
@@ -129,6 +147,18 @@ export function TrackOptionsContent({
 					))}
 				</View>
 			))}
+
+			<Divider style={[styles.separator, { backgroundColor: colors.outlineVariant }]} />
+			<ActionSheetItem
+				item={{
+					id: 'toggle-taste-exclude',
+					label: excluded ? 'Include in suggestions' : 'Not interested (hide from feed)',
+					icon: excluded ? LucideIcons.Eye : LucideIcons.EyeOff,
+					variant: excluded ? 'default' : 'destructive',
+				}}
+				onPress={handleToggleExclude}
+				colors={colors}
+			/>
 
 			<View style={styles.bottomPadding} />
 		</BottomSheetView>

@@ -83,6 +83,8 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 	const {
 		themePreference,
 		setThemePreference,
+		oledPitchBlack,
+		setOledPitchBlack,
 		defaultTab,
 		setDefaultTab,
 		accentColor,
@@ -111,6 +113,8 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 		useShallow((state) => ({
 			themePreference: state.themePreference,
 			setThemePreference: state.setThemePreference,
+			oledPitchBlack: state.oledPitchBlack,
+			setOledPitchBlack: state.setOledPitchBlack,
 			defaultTab: state.defaultTab,
 			setDefaultTab: state.setDefaultTab,
 			accentColor: state.accentColor,
@@ -155,6 +159,11 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 	const providerLabelSwitch = useMemo(
 		() => <Switch value={showProviderLabel} onValueChange={setShowProviderLabel} />,
 		[showProviderLabel, setShowProviderLabel]
+	);
+
+	const oledPitchBlackSwitch = useMemo(
+		() => <Switch value={oledPitchBlack} onValueChange={setOledPitchBlack} />,
+		[oledPitchBlack, setOledPitchBlack]
 	);
 
 	const autoplaySimilarSwitch = useMemo(
@@ -537,6 +546,13 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 						value={themePreference}
 						onValueChange={setThemePreference}
 						portalName={'theme-select'}
+					/>
+					<SettingsItem
+						icon={SparklesIcon}
+						title={'OLED pitch black'}
+						subtitle={'Use pure #000000 background in dark mode'}
+						rightElement={oledPitchBlackSwitch}
+						onPress={() => setOledPitchBlack(!oledPitchBlack)}
 					/>
 					<AccentColorPicker value={accentColor} onValueChange={setAccentColor} />
 					<SettingsSelect

@@ -278,3 +278,42 @@ export interface JioSaavnAuthTokenResponse {
 	type?: string;
 	status?: string;
 }
+
+export interface JioSaavnAutocompleteSection<T> {
+	data?: T[];
+	position?: number;
+}
+
+export interface JioSaavnAutocompleteResponse {
+	songs?: JioSaavnAutocompleteSection<JioSaavnSong>;
+	albums?: JioSaavnAutocompleteSection<JioSaavnAlbum>;
+	artists?: JioSaavnAutocompleteSection<JioSaavnArtist>;
+	playlists?: JioSaavnAutocompleteSection<JioSaavnPlaylist>;
+	topquery?: JioSaavnAutocompleteSection<
+		JioSaavnSong | JioSaavnAlbum | JioSaavnArtist | JioSaavnPlaylist
+	>;
+}
+
+export interface JioSaavnBrowseChannel {
+	id: string;
+	title?: string | null;
+	subtitle?: string | null;
+	type?: string | null;
+	image?: string | null;
+	perma_url?: string | null;
+}
+
+export interface JioSaavnBrowseModulesResponse {
+	radio?: JioSaavnRadioStation[];
+	browse_discover?: JioSaavnBrowseChannel[];
+	new_albums?: (JioSaavnSong | JioSaavnAlbum)[];
+	charts?: JioSaavnPlaylist[];
+	new_trending?: (JioSaavnSong | JioSaavnAlbum | JioSaavnPlaylist)[];
+	top_playlists?: JioSaavnPlaylist[];
+}
+
+export interface JioSaavnFeaturedPlaylistsResponse {
+	data?: JioSaavnPlaylist[];
+	count?: number;
+	last_page?: boolean;
+}

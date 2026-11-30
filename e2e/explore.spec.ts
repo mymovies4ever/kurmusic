@@ -1,20 +1,20 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Explore Screen', () => {
-	test('should display search functionality', async ({ page }) => {
-		await page.goto('/explore');
+test.describe('Search Screen', () => {
+	test('should display search input and browse categories without errors', async ({ page }) => {
+		const pageErrors: string[] = [];
+		page.on('pageerror', (err) => pageErrors.push(err.message));
 
+		await page.goto('/search');
 		await page.waitForLoadState('networkidle');
-	});
 
-	test('should allow searching for content', async ({ page }) => {
-		await page.goto('/explore');
+		const searchInput = page
+			.getByRole('searchbox')
+			.or(page.getByPlaceholder(/search|what do you want to listen to/i));
 
-		const searchInput = page.getByRole('searchbox').or(page.getByPlaceholder(/search/i));
-
-		if (await searchInput.isVisible()) {
-			await searchInput.fill('test query');
-			await expect(searchInput).toHaveValue('test query');
-		}
+		await expect(searchInput.first()).toBeVisible();
+		await searchInput.first().fill('Arijit Singh');
+		await expect(searchInput.first()).toHaveValue('Arijit Singh');
+		expect(pageErrors).toEqual([]);
 	});
 });

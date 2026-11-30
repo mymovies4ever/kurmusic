@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { View, StyleSheet, Pressable } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Disc } from 'lucide-react-native';
+import { useAppTheme } from '@/lib/theme';
 
 export interface BrowseCategory {
 	readonly id: string;
@@ -40,9 +41,13 @@ interface BrowseCategoriesGridProps {
 export const BrowseCategoriesGrid = memo(function BrowseCategoriesGrid({
 	onSelectCategory,
 }: BrowseCategoriesGridProps) {
+	const { colors } = useAppTheme();
+
 	return (
 		<View style={styles.container}>
-			<Text style={styles.sectionHeader}>Explore by Language</Text>
+			<Text style={[styles.sectionHeader, { color: colors.onSurface }]}>
+				Explore by Language
+			</Text>
 			<View style={styles.grid}>
 				{LANGUAGE_CATEGORIES.map((cat) => (
 					<Pressable
@@ -62,7 +67,9 @@ export const BrowseCategoriesGrid = memo(function BrowseCategoriesGrid({
 				))}
 			</View>
 
-			<Text style={[styles.sectionHeader, { marginTop: 24 }]}>Moods & Genres</Text>
+			<Text style={[styles.sectionHeader, { marginTop: 24, color: colors.onSurface }]}>
+				Moods & Genres
+			</Text>
 			<View style={styles.grid}>
 				{MOOD_CATEGORIES.map((cat) => (
 					<Pressable
@@ -93,7 +100,6 @@ const styles = StyleSheet.create({
 	sectionHeader: {
 		fontSize: 18,
 		fontWeight: '800',
-		color: '#FFFFFF',
 		marginBottom: 12,
 		letterSpacing: -0.3,
 	},

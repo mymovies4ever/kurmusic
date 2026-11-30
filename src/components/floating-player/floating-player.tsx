@@ -42,7 +42,7 @@ export { FLOATING_PLAYER_HEIGHT };
 export function FloatingPlayer() {
 	const pathname = usePathname();
 	const insets = useSafeAreaInsets();
-	const { isDark } = useAppTheme();
+	const { colors, isDark } = useAppTheme();
 	const currentTrack = useCurrentTrack();
 	const shouldShow = pathname !== '/player' && currentTrack !== null;
 	const isTabRoute = TAB_ROUTES.includes(pathname);
@@ -145,8 +145,8 @@ export function FloatingPlayer() {
 		return <View style={styles.hidden} />;
 	}
 
-	const cardBgColor = isDark ? '#242424' : '#FFFFFF';
-	const cardBorderColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
+	const cardBgColor = colors.surfaceContainerHigh;
+	const cardBorderColor = colors.outlineVariant;
 
 	return (
 		<Animated.View
@@ -157,6 +157,7 @@ export function FloatingPlayer() {
 					bottom: bottomOffset,
 					backgroundColor: cardBgColor,
 					borderColor: cardBorderColor,
+					shadowOpacity: isDark ? 0.35 : 0.12,
 				},
 				animatedStyle,
 			]}

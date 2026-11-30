@@ -1,21 +1,26 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
 	StyleSheet,
 	View,
+	Pressable,
 	RefreshControl,
 	type LayoutChangeEvent,
 	type NativeSyntheticEvent,
 	type NativeScrollEvent,
 } from 'react-native';
-import { AlertCircleIcon, MusicIcon } from 'lucide-react-native';
+import { Text } from 'react-native-paper';
+import { AlertCircleIcon, MusicIcon, SlidersHorizontalIcon } from 'lucide-react-native';
 import { PageLayout } from '@/src/components/ui/page-layout';
 import { PlayerAwareScrollView } from '@/src/components/ui/player-aware-scroll-view';
 import { EmptyState } from '@/src/components/ui/empty-state';
+import { Icon } from '@/src/components/ui/icon';
 import {
 	FeedCarousel,
+	FeedFilterChips,
 	FeedSectionSkeleton,
 	HomeFeedSkeleton,
 	QuickAccessGrid,
+	TasteTunerSheet,
 } from '@/src/components/home';
 import { useHomeFeed } from '@/src/hooks/use-home-feed';
 import { useHomeFeedStore } from '@/src/application/state/home-feed-store';
@@ -28,13 +33,18 @@ const MIN_VISIBLE_SECTIONS = 4;
 
 export default function HomeScreen() {
 	const { colors } = useAppTheme();
+	const [isTunerOpen, setIsTunerOpen] = useState(false);
 	const hasCompletedInitialLoad = useHasCompletedInitialLoad();
 	const {
 		localSections,
 		remoteSections,
+		filterChips,
+		activeFilterIndex,
 		isLoading,
 		isRefreshing,
 		error,
+		handleApplyFilter,
+		handleClearFilter,
 		handleLoadMore,
 		handleRefresh,
 	} = useHomeFeed();
@@ -138,6 +148,36 @@ export default function HomeScreen() {
 
 				{hasData && (
 					<View style={styles.content}>
+						<View style={styles.filterBarRow}>
+							<Pressable
+								onPress={() => setIsTunerOpen(true)}
+								style={[
+									styles.tuneButton,
+									{
+										backgroundColor: colors.surfaceContainerHigh,
+										borderColor: colors.outlineVariant,
+									},
+								]}
+								accessibilityLabel={'Tune feed and suggestions'}
+								accessibilityRole={'button'}
+							>
+								<Icon as={SlidersHorizontalIcon} size={15} color={colors.primary} />
+								<Text
+									variant={'labelMedium'}
+									style={{ color: colors.onSurface, fontWeight: '600' }}
+								>
+									Tune
+								</Text>
+							</Pressable>
+							<View style={styles.chipsFlex}>
+								<FeedFilterChips
+									chips={filterChips}
+									activeIndex={activeFilterIndex}
+									onSelect={handleApplyFilter}
+									onDeselect={handleClearFilter}
+								/>
+							</View>
+						</View>
 						<QuickAccessGrid />
 						{visibleLocalSections.map((section) => (
 							<FeedCarousel key={section.id} section={section} />
@@ -156,6 +196,7 @@ export default function HomeScreen() {
 					</View>
 				)}
 			</PlayerAwareScrollView>
+			<TasteTunerSheet isOpen={isTunerOpen} onClose={() => setIsTunerOpen(false)} />
 		</PageLayout>
 	);
 }
@@ -165,5 +206,22 @@ const styles = StyleSheet.create({
 		gap: 18,
 		paddingTop: 4,
 		paddingBottom: 20,
+	},
+	filterBarRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		paddingLeft: 16,
+	},
+	tuneButton: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		paddingHorizontal: 12,
+		paddingVertical: 7,
+		borderRadius: 20,
+		borderWidth: 1,
+	},
+	chipsFlex: {
+		flex: 1,
 	},
 });

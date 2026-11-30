@@ -99,6 +99,9 @@ export const REQUIRED_TABS: TabId[] = [];
 export async function syncNativeLanguageCookie(
 	preferences?: HomeContentPreference[]
 ): Promise<void> {
+	if (Platform.OS === 'web') {
+		return;
+	}
 	try {
 		const header = getHomeContentLanguageHeader(preferences);
 		const cookieValue = `L=${encodeURIComponent(header)}`;

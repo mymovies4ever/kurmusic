@@ -194,10 +194,21 @@ function PlayerScreenContent() {
 								onPress={() => router.back()}
 							/>
 							<View style={styles.spotifyHeaderCenter}>
-								<Text style={styles.spotifyPlayingFrom}>
+								<Text
+									style={[
+										styles.spotifyPlayingFrom,
+										{ color: colors.onSurfaceVariant },
+									]}
+								>
 									{albumName ? 'PLAYING FROM ALBUM' : 'PLAYING FROM QUEUE'}
 								</Text>
-								<Text numberOfLines={1} style={styles.spotifyContextTitle}>
+								<Text
+									numberOfLines={1}
+									style={[
+										styles.spotifyContextTitle,
+										{ color: colors.onSurface },
+									]}
+								>
 									{albumName || 'KurMusic Feed'}
 								</Text>
 							</View>
@@ -551,12 +562,10 @@ const styles = StyleSheet.create({
 		fontSize: 10,
 		fontWeight: '700',
 		letterSpacing: 1.2,
-		color: '#B3B3B3',
 	},
 	spotifyContextTitle: {
 		fontSize: 12,
 		fontWeight: '700',
-		color: '#FFFFFF',
 		marginTop: 1,
 	},
 	spotifyBottomRow: {

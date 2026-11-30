@@ -14,14 +14,19 @@ import { useAppTheme } from '@/lib/theme';
 
 export const FloatingProgressBar = memo(function FloatingProgressBar() {
 	const progress = useAnimatedProgress();
-	const { colors } = useAppTheme();
+	const { colors, isDark } = useAppTheme();
 
 	const progressStyle = useAnimatedStyle(() => ({
 		width: `${Math.max(0, Math.min(1, progress.value)) * 100}%`,
 	}));
 
 	return (
-		<View style={styles.track}>
+		<View
+			style={[
+				styles.track,
+				{ backgroundColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.1)' },
+			]}
+		>
 			<Animated.View
 				style={[styles.fill, { backgroundColor: colors.primary }, progressStyle]}
 			/>
@@ -33,7 +38,6 @@ const styles = StyleSheet.create({
 	track: {
 		height: 2.5,
 		width: '100%',
-		backgroundColor: 'rgba(255, 255, 255, 0.15)',
 		overflow: 'hidden',
 	},
 	fill: {

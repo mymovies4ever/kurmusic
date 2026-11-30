@@ -35,7 +35,7 @@ export class PlaybackService {
 	private eventListener: PlaybackEventListener | null = null;
 	private playLock: Promise<void> = Promise.resolve();
 	private _playSessionId = 0;
-	private _preCacheTimeoutId: NodeJS.Timeout | null = null;
+	private _preCacheTimeoutId: ReturnType<typeof setTimeout> | null = null;
 	private readonly _streamCache = new Map<string, CachedStream>();
 
 	constructor() {
@@ -441,10 +441,18 @@ export class PlaybackService {
 
 		const store = usePlayerStore.getState();
 		const currentQueueTrackIds = new Set(store.queue.map((t) => getTrackIdString(t.id)));
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const { useTasteProfileStore } = require('../state/taste-profile-store');
+		const isTrackExcluded: (t: Track) => boolean =
+			useTasteProfileStore.getState().isTrackExcluded;
 
 		const recommendations = recommendationsResult.data.filter((item) => {
 			const itemId = getTrackIdString(item.id);
-			return itemId !== getTrackIdString(track.id) && !currentQueueTrackIds.has(itemId);
+			return (
+				itemId !== getTrackIdString(track.id) &&
+				!currentQueueTrackIds.has(itemId) &&
+				!isTrackExcluded(item)
+			);
 		});
 		if (recommendations.length === 0) {
 			return ok(0);

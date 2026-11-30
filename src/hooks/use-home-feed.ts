@@ -23,6 +23,7 @@ interface HomeFeedResult {
 	readonly localSections: FeedSection[];
 	readonly remoteSections: FeedSection[];
 	readonly filterChips: FeedFilterChip[];
+	readonly activeFilterIndex: number | null;
 	readonly isLoading: boolean;
 	readonly isRefreshing: boolean;
 	readonly error: string | null;
@@ -61,6 +62,7 @@ function buildLocalSections(curated: ReturnType<typeof useCuratedContent>): Feed
 export function useHomeFeed(): HomeFeedResult {
 	const remoteSectionsRaw = useHomeFeedSections();
 	const filterChips = useHomeFeedFilterChips();
+	const activeFilterIndex = useHomeFeedStore((state) => state.activeFilterIndex);
 	const isLoading = useHomeFeedLoading();
 	const isRefreshing = useHomeFeedStore((state) => state.isRefreshing);
 	const error = useHomeFeedError();
@@ -134,6 +136,7 @@ export function useHomeFeed(): HomeFeedResult {
 		localSections,
 		remoteSections,
 		filterChips,
+		activeFilterIndex,
 		isLoading,
 		isRefreshing,
 		error,

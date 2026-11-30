@@ -77,14 +77,16 @@ const FilterChip = memo(function FilterChip({
 			style={[
 				styles.chip,
 				{
-					backgroundColor: isActive ? colors.primary : '#2A2A2A',
+					backgroundColor: isActive ? colors.primary : colors.surfaceContainerHigh,
+					borderColor: isActive ? colors.primary : colors.outlineVariant,
+					borderWidth: 1,
 				},
 			]}
 		>
 			<Text
 				variant={'labelMedium'}
 				style={{
-					color: isActive ? '#000000' : '#FFFFFF',
+					color: isActive ? colors.onPrimary : colors.onSurface,
 					fontWeight: '600',
 				}}
 			>
