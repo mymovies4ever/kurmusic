@@ -101,8 +101,29 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 		}
 	}, [uiStyle, colors]);
 
+	const itemRows = useMemo(() => {
+		const count = section.items.length;
+		const rowCount = count >= 24 ? 4 : count >= 18 ? 3 : count >= 12 ? 2 : 1;
+		if (rowCount === 1) {
+			return [section.items];
+		}
+		const rows: FeedSection['items'][] = Array.from({ length: rowCount }, () => []);
+		section.items.forEach((item, idx) => {
+			rows[idx % rowCount].push(item);
+		});
+		return rows;
+	}, [section.items]);
+
+	const trackIndexByItem = useMemo(() => {
+		const map = new Map<Track, number>();
+		trackItems.forEach((track, idx) => {
+			map.set(track, idx);
+		});
+		return map;
+	}, [trackItems]);
+
 	return (
-		<View style={styles.shell}>
+		<View style={[styles.shell, isNeo && styles.neoShell]}>
 			{isNeo && (
 				<Animated.View
 					pointerEvents={'none'}
@@ -170,34 +191,43 @@ export const FeedCarousel = memo(function FeedCarousel({ section }: FeedCarousel
 					)}
 				</View>
 
-				<ScrollView
-					horizontal
-					showsHorizontalScrollIndicator={false}
-					contentContainerStyle={styles.scrollContent}
-					onScroll={handleHorizontalScroll}
-					scrollEventThrottle={handleHorizontalScroll ? 200 : undefined}
-				>
-					{section.items.map((item, index) => (
-						<FeedCarouselItem
-							key={`${section.id}-${index}`}
-							item={item}
-							compact={section.compact}
-							trackQueue={trackItems}
-							trackQueueIndex={
-								item.type === 'track'
-									? trackItems.indexOf(item.data as Track)
+				<View style={styles.rowsStack}>
+					{itemRows.map((rowItems, rowIndex) => (
+						<ScrollView
+							key={`${section.id}-row-${rowIndex}`}
+							horizontal
+							showsHorizontalScrollIndicator={false}
+							contentContainerStyle={styles.scrollContent}
+							onScroll={
+								rowIndex === itemRows.length - 1
+									? handleHorizontalScroll
 									: undefined
 							}
-						/>
-					))}
+							scrollEventThrottle={handleHorizontalScroll ? 200 : undefined}
+						>
+							{rowItems.map((item, index) => (
+								<FeedCarouselItem
+									key={`${section.id}-r${rowIndex}-${index}`}
+									item={item}
+									compact={section.compact}
+									trackQueue={trackItems}
+									trackQueueIndex={
+										item.type === 'track'
+											? trackIndexByItem.get(item.data as Track)
+											: undefined
+									}
+								/>
+							))}
 
-					{/* Subtle spinner that appears at the right edge while fetching more */}
-					{isLoadingMore && (
-						<View style={styles.loadMoreSpinner}>
-							<ActivityIndicator size={'small'} color={colors.primary} />
-						</View>
-					)}
-				</ScrollView>
+							{/* Subtle spinner that appears at the right edge while fetching more */}
+							{isLoadingMore && rowIndex === itemRows.length - 1 && (
+								<View style={styles.loadMoreSpinner}>
+									<ActivityIndicator size={'small'} color={colors.primary} />
+								</View>
+							)}
+						</ScrollView>
+					))}
+				</View>
 			</View>
 		</View>
 	);
@@ -256,7 +286,13 @@ const FeedCarouselItem = memo(function FeedCarouselItem({
 
 const styles = StyleSheet.create({
 	shell: {
+		marginHorizontal: 0,
+	},
+	neoShell: {
 		marginHorizontal: 12,
+	},
+	rowsStack: {
+		gap: 14,
 	},
 	glow: {
 		position: 'absolute',

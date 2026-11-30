@@ -98,7 +98,8 @@ const FilterChip = memo(function FilterChip({
 
 const styles = StyleSheet.create({
 	container: {
-		paddingHorizontal: 16,
+		paddingLeft: 8,
+		paddingRight: 16,
 		gap: 8,
 		paddingVertical: 4,
 	},

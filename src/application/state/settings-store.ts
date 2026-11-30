@@ -252,7 +252,7 @@ const hydrationPromise = new Promise<void>((resolve) => {
 export const useSettingsStore = create<SettingsState>()(
 	persist(
 		(set, get) => ({
-			themePreference: 'dark',
+			themePreference: 'light',
 			defaultTab: 'feed',
 			homeContentPreferences: [...DEFAULT_HOME_CONTENT_PREFERENCES],
 			homeFeedPriority: DEFAULT_HOME_FEED_PRIORITY,
@@ -428,7 +428,7 @@ export const useSettingsStore = create<SettingsState>()(
 			resetAllSettings: async () => {
 				const defaults = [...DEFAULT_HOME_CONTENT_PREFERENCES];
 				set({
-					themePreference: 'dark',
+					themePreference: 'light',
 					defaultTab: 'feed',
 					homeContentPreferences: defaults,
 					homeFeedPriority: DEFAULT_HOME_FEED_PRIORITY,

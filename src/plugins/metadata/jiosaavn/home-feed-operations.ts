@@ -1035,10 +1035,10 @@ export function createHomeFeedOperations(client: JioSaavnClient): HomeFeedOperat
 					featuredRes.value.data.length > 0
 				) {
 					const plSection = createSection(
-						`more-featured-${featuredPlaylistPage}`,
-						`Discover Playlists (${featuredPlaylistPage})`,
+						'discover-playlists',
+						'Curated & Discover Playlists',
 						mapPlaylistItems(featuredRes.value.data),
-						'More curated playlists for you'
+						'Hand-picked collections updated daily'
 					);
 					if (plSection) sections.push(plSection);
 				}

@@ -156,6 +156,29 @@ function normalizeFeedSection(section: FeedSection): FeedSection | null {
 	};
 }
 
+function getFeedItemKey(item: FeedSection['items'][number]): string {
+	if (item.type === 'track') return `track:${item.data.id.value}`;
+	if (item.type === 'album') return `album:${item.data.id.value}`;
+	if (item.type === 'artist') return `artist:${item.data.id}`;
+	return `playlist:${item.data.id}`;
+}
+
+function mergeSectionItems(
+	existing: FeedSection['items'],
+	incoming: FeedSection['items']
+): FeedSection['items'] {
+	const seen = new Set(existing.map(getFeedItemKey));
+	const merged = [...existing];
+	for (const item of incoming) {
+		const key = getFeedItemKey(item);
+		if (!seen.has(key)) {
+			seen.add(key);
+			merged.push(item);
+		}
+	}
+	return merged;
+}
+
 export const useHomeFeedStore = create<HomeFeedState>()(
 	persist(
 		(set) => ({
@@ -165,31 +188,34 @@ export const useHomeFeedStore = create<HomeFeedState>()(
 				set({ sections, error: null });
 			},
 
-			appendSections: (sections: FeedSection[]) => {
-				set((state) => ({ sections: [...state.sections, ...sections] }));
+			appendSections: (incomingSections: FeedSection[]) => {
+				set((state) => {
+					const mergedSections = [...state.sections];
+					const indexById = new Map(mergedSections.map((s, idx) => [s.id, idx] as const));
+
+					for (const incoming of incomingSections) {
+						const existingIndex = indexById.get(incoming.id);
+						if (existingIndex !== undefined) {
+							const current = mergedSections[existingIndex];
+							mergedSections[existingIndex] = {
+								...current,
+								items: mergeSectionItems(current.items, incoming.items),
+							};
+						} else {
+							indexById.set(incoming.id, mergedSections.length);
+							mergedSections.push(incoming);
+						}
+					}
+
+					return { sections: mergedSections };
+				});
 			},
 
 			appendItemsToSection: (sectionId: string, newItems: FeedSection['items']) => {
 				set((state) => ({
 					sections: state.sections.map((section) => {
 						if (section.id !== sectionId) return section;
-						const existingKeys = new Set(
-							section.items.map((item) => {
-								if (item.type === 'track') return `track:${item.data.id.value}`;
-								if (item.type === 'album') return `album:${item.data.id.value}`;
-								if (item.type === 'artist') return `artist:${item.data.id}`;
-								return `playlist:${item.data.id}`;
-							})
-						);
-						const dedupedNew = newItems.filter((item) => {
-							let key: string;
-							if (item.type === 'track') key = `track:${item.data.id.value}`;
-							else if (item.type === 'album') key = `album:${item.data.id.value}`;
-							else if (item.type === 'artist') key = `artist:${item.data.id}`;
-							else key = `playlist:${item.data.id}`;
-							return !existingKeys.has(key);
-						});
-						return { ...section, items: [...section.items, ...dedupedNew] };
+						return { ...section, items: mergeSectionItems(section.items, newItems) };
 					}),
 				}));
 			},
