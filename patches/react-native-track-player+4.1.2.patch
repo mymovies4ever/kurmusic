@@ -612,7 +612,7 @@ index b2409a0..8600668 100644
      }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..f8574ba 100644
+index afa6b0f..162d18e 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -10,6 +10,11 @@ import android.os.Build
@@ -1604,7 +1604,7 @@ index afa6b0f..f8574ba 100644
 +                    controllerState.lastPositionUpdateTime
 +                )
 +                builder.setBufferedPosition(controllerState.bufferedPosition)
-+                if (controllerState.activeQueueItemId != PlaybackStateCompat.UNKNOWN_ID) {
++                if (controllerState.activeQueueItemId != MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()) {
 +                    builder.setActiveQueueItemId(controllerState.activeQueueItemId)
 +                }
 +                controllerState.extras?.let { builder.setExtras(it) }
