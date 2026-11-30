@@ -612,7 +612,7 @@ index b2409a0..8600668 100644
      }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..162d18e 100644
+index afa6b0f..d98f5bf 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -10,6 +10,11 @@ import android.os.Build
@@ -627,7 +627,7 @@ index afa6b0f..162d18e 100644
  import androidx.annotation.MainThread
  import androidx.core.app.NotificationCompat
  import androidx.core.app.NotificationCompat.PRIORITY_LOW
-@@ -30,22 +35,138 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
+@@ -30,22 +35,139 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
  import com.doublesymmetry.trackplayer.utils.BundleUtils
  import com.doublesymmetry.trackplayer.utils.BundleUtils.setRating
  import com.facebook.react.HeadlessJsTaskService
@@ -663,6 +663,7 @@ index afa6b0f..162d18e 100644
      private val binder = MusicBinder()
      private val scope = MainScope()
      private var progressUpdateJob: Job? = null
++    private var customActionSyncJob: Job? = null
 +    private var wrappedMediaSession: MediaSessionCompat? = null
 +    private val browseResults = ConcurrentHashMap<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
 +    private val searchResults = ConcurrentHashMap<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
@@ -767,7 +768,7 @@ index afa6b0f..162d18e 100644
  
      /**
       * Use [appKilledPlaybackBehavior] instead.
-@@ -94,7 +215,10 @@ class MusicService : HeadlessJsTaskService() {
+@@ -94,7 +216,10 @@ class MusicService : HeadlessJsTaskService() {
      private var compactCapabilities: List<Capability> = emptyList()
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -779,7 +780,7 @@ index afa6b0f..162d18e 100644
          startAndStopEmptyNotificationToAvoidANR()
          return START_STICKY
      }
-@@ -128,7 +252,9 @@ class MusicService : HeadlessJsTaskService() {
+@@ -128,7 +253,9 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun setupPlayer(playerOptions: Bundle?) {
          if (this::player.isInitialized) {
@@ -790,7 +791,7 @@ index afa6b0f..162d18e 100644
              return
          }
  
-@@ -143,7 +269,7 @@ class MusicService : HeadlessJsTaskService() {
+@@ -143,7 +270,7 @@ class MusicService : HeadlessJsTaskService() {
          val playerConfig = PlayerConfig(
              interceptPlayerActionsTriggeredExternally = true,
              handleAudioBecomingNoisy = true,
@@ -799,7 +800,7 @@ index afa6b0f..162d18e 100644
              audioContentType = when(playerOptions?.getString(ANDROID_AUDIO_CONTENT_TYPE)) {
                  "music" -> AudioContentType.MUSIC
                  "speech" -> AudioContentType.SPEECH
-@@ -157,9 +283,149 @@ class MusicService : HeadlessJsTaskService() {
+@@ -157,9 +284,149 @@ class MusicService : HeadlessJsTaskService() {
          val automaticallyUpdateNotificationMetadata = playerOptions?.getBoolean(AUTO_UPDATE_METADATA, true) ?: true
  
          player = QueuedAudioPlayer(this@MusicService, playerConfig, bufferConfig, cacheConfig)
@@ -945,11 +946,11 @@ index afa6b0f..162d18e 100644
          player.automaticallyUpdateNotificationMetadata = automaticallyUpdateNotificationMetadata
          observeEvents()
          setupForegrounding()
-+        applyAndroidAutoCustomActions()
++        scheduleCustomActionSync()
      }
  
      @MainThread
-@@ -292,22 +558,26 @@ class MusicService : HeadlessJsTaskService() {
+@@ -292,22 +559,26 @@ class MusicService : HeadlessJsTaskService() {
      fun add(tracks: List<Track>) {
          val items = tracks.map { it.toAudioItem() }
          player.add(items)
@@ -976,7 +977,7 @@ index afa6b0f..162d18e 100644
      }
  
      @MainThread
-@@ -318,11 +588,13 @@ class MusicService : HeadlessJsTaskService() {
+@@ -318,11 +589,13 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun remove(indexes: List<Int>) {
          player.remove(indexes)
@@ -990,7 +991,7 @@ index afa6b0f..162d18e 100644
      }
  
      @MainThread
-@@ -353,6 +625,7 @@ class MusicService : HeadlessJsTaskService() {
+@@ -353,6 +626,7 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun skip(index: Int) {
          player.jumpToItem(index)
@@ -998,31 +999,23 @@ index afa6b0f..162d18e 100644
      }
  
      @MainThread
-@@ -605,6 +878,11 @@ class MusicService : HeadlessJsTaskService() {
+@@ -605,6 +879,7 @@ class MusicService : HeadlessJsTaskService() {
          scope.launch {
              event.stateChange.collect {
                  emit(MusicEvents.PLAYBACK_STATE, getPlayerStateBundle(it))
-+                applyAndroidAutoCustomActions()
-+                scope.launch {
-+                    delay(80L)
-+                    applyAndroidAutoCustomActions()
-+                }
++                scheduleCustomActionSync()
  
                  if (it == AudioPlayerState.ENDED && player.nextItem == null) {
                      emitQueueEndedEvent()
-@@ -621,6 +899,11 @@ class MusicService : HeadlessJsTaskService() {
+@@ -621,6 +896,7 @@ class MusicService : HeadlessJsTaskService() {
                          (it?.oldPosition ?: 0).toSeconds()
                      )
                  }
-+                applyAndroidAutoCustomActions()
-+                scope.launch {
-+                    delay(80L)
-+                    applyAndroidAutoCustomActions()
-+                }
++                scheduleCustomActionSync()
              }
          }
  
-@@ -739,79 +1022,682 @@ class MusicService : HeadlessJsTaskService() {
+@@ -739,79 +1015,710 @@ class MusicService : HeadlessJsTaskService() {
          return bundle
      }
  
@@ -1227,12 +1220,12 @@ index afa6b0f..162d18e 100644
 +
 +    override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
 +        ensureHeadlessJsTask()
++        val snapshotBundles = loadSnapshotBundles(parentId)
 +        if (!jsPlaybackServiceReady) {
 +            if (parentId == QUEUE_ID && safeAndroidAutoTracks().isNotEmpty()) {
 +                result.sendResult(buildAndroidAutoQueueItems())
 +                return
 +            }
-+            val snapshotBundles = loadSnapshotBundles(parentId)
 +            if (!snapshotBundles.isNullOrEmpty()) {
 +                result.sendResult(buildMediaItemsFromBundles(snapshotBundles))
 +                return
@@ -1244,8 +1237,17 @@ index afa6b0f..162d18e 100644
 +        bundle.putString("parentId", parentId)
 +        emit("remote-browse", bundle)
 +        scope.launch {
-+            delay(if (jsPlaybackServiceReady) BROWSE_RESULT_TIMEOUT_MS else 18000L)
++            val timeoutMs = when {
++                !jsPlaybackServiceReady -> 18000L
++                !snapshotBundles.isNullOrEmpty() -> 1500L
++                else -> BROWSE_RESULT_TIMEOUT_MS
++            }
++            delay(timeoutMs)
 +            val pendingResult = browseResults.remove(parentId) ?: return@launch
++            if (!snapshotBundles.isNullOrEmpty()) {
++                pendingResult.sendResult(buildMediaItemsFromBundles(snapshotBundles))
++                return@launch
++            }
 +            pendingResult.sendResult(buildAndroidAutoBrowseItems(parentId))
 +        }
 +    }
@@ -1332,6 +1334,12 @@ index afa6b0f..162d18e 100644
 +        return when (parentId) {
 +            ROOT_ID -> buildAndroidAutoRootItems()
 +            QUEUE_ID -> buildAndroidAutoQueueItems()
++            "library" -> mutableListOf(
++                androidAutoMediaItem("library_downloads", "Downloaded Music", "Offline tracks on this device", browsable = true),
++                androidAutoMediaItem("library_tracks", "Liked Songs", "Your favorite music", browsable = true),
++                androidAutoMediaItem("library_playlists", "Playlists", "Your custom playlists", browsable = true),
++                androidAutoMediaItem("library_recent", "Recently Played", "Recently played tracks", browsable = true)
++            )
 +            else -> buildAndroidAutoUnavailableItems()
 +        }
 +    }
@@ -1551,6 +1559,17 @@ index afa6b0f..162d18e 100644
 +        applyAndroidAutoCustomActions()
 +    }
 +
++    private fun scheduleCustomActionSync() {
++        customActionSyncJob?.cancel()
++        customActionSyncJob = scope.launch {
++            applyAndroidAutoCustomActions()
++            delay(90L)
++            applyAndroidAutoCustomActions()
++            delay(250L)
++            applyAndroidAutoCustomActions()
++        }
++    }
++
 +    private fun applyAndroidAutoCustomActions() {
 +        UiThreadUtil.runOnUiThread {
 +            val session = wrappedMediaSession ?: return@runOnUiThread
@@ -1560,7 +1579,6 @@ index afa6b0f..162d18e 100644
 +                null
 +            }
 +            val stateCode = controllerState?.state ?: PlaybackStateCompat.STATE_NONE
-+            if (stateCode == PlaybackStateCompat.STATE_ERROR) return@runOnUiThread
 +
 +            val expectedFavIcon = if (androidAutoFavoriteActive) {
 +                TrackPlayerR.drawable.ic_aa_favorite_filled
@@ -1598,12 +1616,15 @@ index afa6b0f..162d18e 100644
 +
 +            if (controllerState != null) {
 +                builder.setState(
-+                    controllerState.state,
++                    stateCode,
 +                    controllerState.position,
 +                    controllerState.playbackSpeed,
 +                    controllerState.lastPositionUpdateTime
 +                )
 +                builder.setBufferedPosition(controllerState.bufferedPosition)
++                if (stateCode == PlaybackStateCompat.STATE_ERROR && controllerState.errorMessage != null) {
++                    builder.setErrorMessage(controllerState.errorCode, controllerState.errorMessage)
++                }
 +                if (controllerState.activeQueueItemId != MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()) {
 +                    builder.setActiveQueueItemId(controllerState.activeQueueItemId)
 +                }
@@ -1742,7 +1763,7 @@ index afa6b0f..162d18e 100644
          const val EMPTY_NOTIFICATION_ID = 1
          const val STATE_KEY = "state"
          const val ERROR_KEY  = "error"
-@@ -825,6 +1711,21 @@ class MusicService : HeadlessJsTaskService() {
+@@ -825,6 +1732,21 @@ class MusicService : HeadlessJsTaskService() {
  
          const val TASK_KEY = "TrackPlayer"
  

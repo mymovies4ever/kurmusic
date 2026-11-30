@@ -748,10 +748,29 @@ export async function buildAndroidAutoBrowseItems(
 			try {
 				const { homeFeedService } =
 					await import('@/src/application/services/home-feed-service');
-				await homeFeedService.fetchHomeFeed();
+				const fetchPromise = homeFeedService
+					.fetchHomeFeed()
+					.then(() => {
+						if (useHomeFeedStore.getState().sections.length > 0) {
+							syncAndroidAutoSnapshotNow();
+							NativeModules.TrackPlayerModule?.notifyAndroidAutoBrowseTreeChanged?.(
+								'home'
+							);
+						}
+					})
+					.catch((error) => {
+						logger.warn(
+							'Failed to fetch Home feed during Android Auto browse',
+							error instanceof Error ? error : undefined
+						);
+					});
+				await Promise.race([
+					fetchPromise,
+					new Promise<void>((resolve) => setTimeout(resolve, 2800)),
+				]);
 			} catch (error) {
 				logger.warn(
-					'Failed to fetch Home feed during Android Auto browse',
+					'Failed to prepare Home feed during Android Auto browse',
 					error instanceof Error ? error : undefined
 				);
 			}

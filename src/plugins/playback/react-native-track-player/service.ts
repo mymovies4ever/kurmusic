@@ -112,6 +112,22 @@ async function prepareRuntimeForAndroidAuto(): Promise<void> {
 	await ensureStoresHydrated();
 }
 
+async function prepareBrowseRuntimeForAndroidAuto(parentId: string): Promise<void> {
+	await ensureStoresHydrated();
+	const needsPlugins =
+		parentId.startsWith('album_tracks:') ||
+		((parentId === 'home' || parentId === 'feed') &&
+			useHomeFeedStore.getState().sections.length === 0);
+	if (needsPlugins) {
+		await prepareRuntimeForAndroidAuto();
+	} else {
+		// Warm plugins in the background so fast browse tabs stay < 30ms
+		void import('@/src/application/bootstrap').then(({ ensureBootstrapped }) =>
+			ensureBootstrapped()
+		);
+	}
+}
+
 let isPlaybackServiceRegistered = false;
 
 export async function PlaybackService(): Promise<void> {
@@ -176,7 +192,7 @@ export async function PlaybackService(): Promise<void> {
 	TrackPlayer.addEventListener('remote-browse', async (event: { parentId: string }) => {
 		logger.debug(`RemoteBrowse received: parentId=${event.parentId}`);
 		try {
-			await prepareRuntimeForAndroidAuto();
+			await prepareBrowseRuntimeForAndroidAuto(event.parentId);
 			const items = await buildAndroidAutoBrowseItems(event.parentId);
 			NativeModules.TrackPlayerModule?.setBrowseResults?.(event.parentId, items);
 			scheduleAndroidAutoSnapshotSync(200);
