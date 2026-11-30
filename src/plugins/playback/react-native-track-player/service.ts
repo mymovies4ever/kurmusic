@@ -12,10 +12,15 @@ import { getTrackIdString } from '@/src/domain/value-objects/track-id';
 import { ensureTrackPlayerReady } from './setup';
 import {
 	AA_SEARCH_PREFIX,
+	attemptAndroidAutoErrorRecovery,
 	buildAndroidAutoBrowseItems,
 	createTrackBrowseItems,
+	handleAndroidAutoCustomAction,
 	handleAndroidAutoPlayById,
+	scheduleAndroidAutoSnapshotSync,
 	searchAndroidAutoTracks,
+	syncAndroidAutoPlaybackFlags,
+	syncAndroidAutoSnapshotNow,
 } from './android-auto-handler';
 
 const logger = getLogger('RNTPPlaybackService');
@@ -107,6 +112,22 @@ async function prepareRuntimeForAndroidAuto(): Promise<void> {
 	await ensureStoresHydrated();
 }
 
+async function prepareBrowseRuntimeForAndroidAuto(parentId: string): Promise<void> {
+	await ensureStoresHydrated();
+	const needsPlugins =
+		parentId.startsWith('album_tracks:') ||
+		((parentId === 'home' || parentId === 'feed') &&
+			useHomeFeedStore.getState().sections.length === 0);
+	if (needsPlugins) {
+		await prepareRuntimeForAndroidAuto();
+	} else {
+		// Warm plugins in the background so fast browse tabs stay < 30ms
+		void import('@/src/application/bootstrap').then(({ ensureBootstrapped }) =>
+			ensureBootstrapped()
+		);
+	}
+}
+
 let isPlaybackServiceRegistered = false;
 
 export async function PlaybackService(): Promise<void> {
@@ -171,9 +192,10 @@ export async function PlaybackService(): Promise<void> {
 	TrackPlayer.addEventListener('remote-browse', async (event: { parentId: string }) => {
 		logger.debug(`RemoteBrowse received: parentId=${event.parentId}`);
 		try {
-			await prepareRuntimeForAndroidAuto();
+			await prepareBrowseRuntimeForAndroidAuto(event.parentId);
 			const items = await buildAndroidAutoBrowseItems(event.parentId);
 			NativeModules.TrackPlayerModule?.setBrowseResults?.(event.parentId, items);
+			scheduleAndroidAutoSnapshotSync(200);
 		} catch (error) {
 			logger.error('RemoteBrowse error', error instanceof Error ? error : undefined);
 			NativeModules.TrackPlayerModule?.setBrowseResults?.(event.parentId, []);
@@ -246,6 +268,53 @@ export async function PlaybackService(): Promise<void> {
 	TrackPlayer.addEventListener('remote-active', async (event: { device: string }) => {
 		logger.debug(`RemoteActive received: device=${event.device}`);
 	});
+
+	// @ts-ignore - Custom event for Android Auto Now Playing actions (Favorite / Shuffle)
+	TrackPlayer.addEventListener('remote-custom-action', async (event: { action?: string }) => {
+		const action = event?.action;
+		if (!action) return;
+		logger.debug(`RemoteCustomAction received: action=${action}`);
+		try {
+			await prepareRuntimeForAndroidAuto();
+			await handleAndroidAutoCustomAction(action);
+		} catch (error) {
+			logger.error('RemoteCustomAction error', error instanceof Error ? error : undefined);
+		}
+	});
+
+	TrackPlayer.addEventListener(Event.PlaybackActiveTrackChanged, () => {
+		syncAndroidAutoPlaybackFlags();
+		scheduleAndroidAutoSnapshotSync(400);
+	});
+
+	TrackPlayer.addEventListener(Event.PlaybackError, () => {
+		void attemptAndroidAutoErrorRecovery();
+	});
+
+	// Keep native Android Auto custom actions & instant cold snapshot fresh as app state changes
+	usePlayerStore.subscribe(() => {
+		syncAndroidAutoPlaybackFlags();
+	});
+	useLibraryStore.subscribe(() => {
+		syncAndroidAutoPlaybackFlags();
+		scheduleAndroidAutoSnapshotSync(400);
+	});
+	useHomeFeedStore.subscribe(() => {
+		scheduleAndroidAutoSnapshotSync(400);
+	});
+	useHistoryStore.subscribe(() => {
+		scheduleAndroidAutoSnapshotSync(400);
+	});
+	useDownloadStore.subscribe(() => {
+		scheduleAndroidAutoSnapshotSync(400);
+	});
+	useTasteProfileStore.subscribe(() => {
+		scheduleAndroidAutoSnapshotSync(400);
+	});
+
+	await ensureStoresHydrated();
+	syncAndroidAutoPlaybackFlags();
+	syncAndroidAutoSnapshotNow();
 
 	// Signal native MusicService so any queued Android Auto cold-start events flush immediately
 	NativeModules.TrackPlayerModule?.markAndroidAutoServiceReady?.();

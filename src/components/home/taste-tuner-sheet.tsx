@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
-import { View, Pressable, TextInput, StyleSheet } from 'react-native';
+import { View, Pressable, TextInput, StyleSheet, PanResponder, Animated } from 'react-native';
 import { Text, Chip, Divider } from 'react-native-paper';
 import BottomSheet, {
 	BottomSheetBackdrop,
@@ -9,11 +9,9 @@ import BottomSheet, {
 import type { BottomSheetMethods } from '@gorhom/bottom-sheet/lib/typescript/types';
 import { Portal } from '@rn-primitives/portal';
 import {
-	ChevronDownIcon,
-	ChevronsUpIcon,
-	ChevronUpIcon,
 	EyeIcon,
 	EyeOffIcon,
+	GripVerticalIcon,
 	PlusIcon,
 	RotateCcwIcon,
 	SparklesIcon,
@@ -47,6 +45,9 @@ const SEED_MODE_OPTIONS: readonly {
 ];
 
 const DENSITY_OPTIONS: readonly SuggestionDensity[] = [12, 20, 30, 45];
+const SHELF_ROW_HEIGHT = 44;
+const SHELF_ROW_GAP = 6;
+const SHELF_ROW_STRIDE = SHELF_ROW_HEIGHT + SHELF_ROW_GAP;
 
 export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 	const { colors } = useAppTheme();
@@ -54,6 +55,11 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 	const snapPoints = useMemo(() => ['78%'], []);
 	const [artistInput, setArtistInput] = useState('');
 	const [dirty, setDirty] = useState(false);
+	const [draggingSectionId, setDraggingSectionId] = useState<string | null>(null);
+	const [dragStartIndex, setDragStartIndex] = useState<number>(-1);
+	const [dragHoverIndex, setDragHoverIndex] = useState<number>(-1);
+	const dragOffsetY = useRef(new Animated.Value(0)).current;
+	const dragHoverRef = useRef(-1);
 
 	const {
 		seedMode,
@@ -71,7 +77,7 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 		toggleMuteAutoArtist,
 		unexcludeArtist,
 		toggleHiddenSection,
-		moveSectionOrder,
+		setSectionOrder,
 		resetTasteProfile,
 	} = useTasteProfileStore();
 
@@ -156,6 +162,7 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 				index={0}
 				snapPoints={snapPoints}
 				enablePanDownToClose
+				enableContentPanningGesture={draggingSectionId === null}
 				backdropComponent={renderBackdrop}
 				onChange={handleSheetChanges}
 				backgroundStyle={[
@@ -168,6 +175,7 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 				]}
 			>
 				<BottomSheetScrollView
+					scrollEnabled={draggingSectionId === null}
 					contentContainerStyle={styles.content}
 					showsVerticalScrollIndicator={false}
 				>
@@ -349,17 +357,113 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 					>
 						Shelf Order & Visibility
 					</Text>
+					<Text variant={'bodySmall'} style={{ color: colors.onSurfaceVariant }}>
+						Drag the grip handle to reorder shelves
+					</Text>
 					<View style={styles.shelfList}>
 						{orderedSections.map((section, idx) => {
 							const isHidden = hiddenSectionIds.includes(section.id);
+							const isDragging = draggingSectionId === section.id;
+							let shiftY = 0;
+							if (!isDragging && draggingSectionId !== null && dragStartIndex >= 0) {
+								if (idx > dragStartIndex && idx <= dragHoverIndex) {
+									shiftY = -SHELF_ROW_STRIDE;
+								} else if (idx < dragStartIndex && idx >= dragHoverIndex) {
+									shiftY = SHELF_ROW_STRIDE;
+								}
+							}
+
+							const rowResponder = PanResponder.create({
+								onStartShouldSetPanResponder: () => true,
+								onMoveShouldSetPanResponder: () => true,
+								onPanResponderTerminationRequest: () => false,
+								onPanResponderGrant: () => {
+									dragOffsetY.setValue(0);
+									dragHoverRef.current = idx;
+									setDraggingSectionId(section.id);
+									setDragStartIndex(idx);
+									setDragHoverIndex(idx);
+								},
+								onPanResponderMove: (_evt, gesture) => {
+									const minDy = -idx * SHELF_ROW_STRIDE;
+									const maxDy =
+										(orderedSectionIds.length - 1 - idx) * SHELF_ROW_STRIDE;
+									const clampedDy = Math.max(minDy, Math.min(maxDy, gesture.dy));
+									dragOffsetY.setValue(clampedDy);
+									const nextHover = Math.max(
+										0,
+										Math.min(
+											orderedSectionIds.length - 1,
+											Math.round(idx + clampedDy / SHELF_ROW_STRIDE)
+										)
+									);
+									if (nextHover !== dragHoverRef.current) {
+										dragHoverRef.current = nextHover;
+										setDragHoverIndex(nextHover);
+									}
+								},
+								onPanResponderRelease: () => {
+									const targetIndex = dragHoverRef.current;
+									if (
+										targetIndex >= 0 &&
+										targetIndex !== idx &&
+										targetIndex < orderedSectionIds.length
+									) {
+										const nextOrder = [...orderedSectionIds];
+										const [moved] = nextOrder.splice(idx, 1);
+										nextOrder.splice(targetIndex, 0, moved);
+										setSectionOrder(nextOrder);
+										setDirty(true);
+									}
+									dragOffsetY.setValue(0);
+									dragHoverRef.current = -1;
+									setDraggingSectionId(null);
+									setDragStartIndex(-1);
+									setDragHoverIndex(-1);
+								},
+								onPanResponderTerminate: () => {
+									dragOffsetY.setValue(0);
+									dragHoverRef.current = -1;
+									setDraggingSectionId(null);
+									setDragStartIndex(-1);
+									setDragHoverIndex(-1);
+								},
+							});
+
 							return (
-								<View
+								<Animated.View
 									key={section.id}
 									style={[
 										styles.shelfRow,
-										{ backgroundColor: colors.surfaceContainer },
+										{
+											backgroundColor: isDragging
+												? colors.secondaryContainer
+												: colors.surfaceContainer,
+											zIndex: isDragging ? 20 : 1,
+											elevation: isDragging ? 6 : 0,
+											transform: [
+												{
+													translateY: isDragging ? dragOffsetY : shiftY,
+												},
+											],
+										},
 									]}
 								>
+									<View
+										{...rowResponder.panHandlers}
+										style={styles.dragHandle}
+										accessibilityLabel={`Drag to reorder ${section.title}`}
+									>
+										<Icon
+											as={GripVerticalIcon}
+											size={18}
+											color={
+												isDragging
+													? colors.primary
+													: colors.onSurfaceVariant
+											}
+										/>
+									</View>
 									<Text
 										numberOfLines={1}
 										style={[
@@ -373,94 +477,23 @@ export function TasteTunerSheet({ isOpen, onClose }: TasteTunerSheetProps) {
 									>
 										{section.title}
 									</Text>
-									<View style={styles.shelfActions}>
-										<Pressable
-											onPress={() => {
-												moveSectionOrder(
-													section.id,
-													'top',
-													orderedSectionIds
-												);
-												setDirty(true);
-											}}
-											disabled={idx === 0}
-											style={[
-												styles.iconAction,
-												idx === 0 && styles.disabledIcon,
-											]}
-											accessibilityLabel={`Move ${section.title} to top`}
-										>
-											<Icon
-												as={ChevronsUpIcon}
-												size={17}
-												color={colors.onSurfaceVariant}
-											/>
-										</Pressable>
-										<Pressable
-											onPress={() => {
-												moveSectionOrder(
-													section.id,
-													'up',
-													orderedSectionIds
-												);
-												setDirty(true);
-											}}
-											disabled={idx === 0}
-											style={[
-												styles.iconAction,
-												idx === 0 && styles.disabledIcon,
-											]}
-											accessibilityLabel={`Move ${section.title} up`}
-										>
-											<Icon
-												as={ChevronUpIcon}
-												size={17}
-												color={colors.onSurfaceVariant}
-											/>
-										</Pressable>
-										<Pressable
-											onPress={() => {
-												moveSectionOrder(
-													section.id,
-													'down',
-													orderedSectionIds
-												);
-												setDirty(true);
-											}}
-											disabled={idx === orderedSections.length - 1}
-											style={[
-												styles.iconAction,
-												idx === orderedSections.length - 1 &&
-													styles.disabledIcon,
-											]}
-											accessibilityLabel={`Move ${section.title} down`}
-										>
-											<Icon
-												as={ChevronDownIcon}
-												size={17}
-												color={colors.onSurfaceVariant}
-											/>
-										</Pressable>
-										<Pressable
-											onPress={() => {
-												toggleHiddenSection(section.id);
-												setDirty(true);
-											}}
-											style={styles.iconAction}
-											accessibilityLabel={`Toggle ${section.title} visibility`}
-										>
-											<Icon
-												as={isHidden ? EyeOffIcon : EyeIcon}
-												size={17}
-												color={
-													isHidden
-														? colors.error
-														: colors.onSurfaceVariant
-												}
-											/>
-										</Pressable>
-									</View>
-								</View>
+									<Pressable
+										onPress={() => {
+											toggleHiddenSection(section.id);
+											setDirty(true);
+										}}
+										style={styles.iconAction}
+										accessibilityLabel={`Toggle ${section.title} visibility`}
+									>
+										<Icon
+											as={isHidden ? EyeOffIcon : EyeIcon}
+											size={17}
+											color={
+												isHidden ? colors.error : colors.onSurfaceVariant
+											}
+										/>
+									</Pressable>
+								</Animated.View>
 							);
 						})}
 					</View>
@@ -575,31 +608,30 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 	},
 	shelfList: {
-		gap: 6,
+		gap: SHELF_ROW_GAP,
 	},
 	shelfRow: {
+		height: SHELF_ROW_HEIGHT,
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
-		paddingHorizontal: 12,
-		paddingVertical: 10,
+		paddingRight: 12,
+		paddingLeft: 4,
 		borderRadius: 10,
+	},
+	dragHandle: {
+		width: 36,
+		height: SHELF_ROW_HEIGHT,
+		alignItems: 'center',
+		justifyContent: 'center',
 	},
 	shelfTitle: {
 		flex: 1,
 		fontSize: 14,
 		fontWeight: '500',
 	},
-	shelfActions: {
-		flexDirection: 'row',
-		gap: 8,
-		alignItems: 'center',
-	},
 	iconAction: {
-		padding: 4,
-	},
-	disabledIcon: {
-		opacity: 0.3,
+		padding: 6,
 	},
 	bottomSpacer: {
 		height: 28,

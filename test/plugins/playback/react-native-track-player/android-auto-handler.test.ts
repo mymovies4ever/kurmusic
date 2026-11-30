@@ -1,7 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+const mockSaveAndroidAutoSnapshot = vi.fn();
+const mockSetAndroidAutoFavoriteState = vi.fn();
+const mockSetAndroidAutoShuffleState = vi.fn();
+const mockNotifyAndroidAutoBrowseTreeChanged = vi.fn();
+
 vi.mock('react-native', () => ({
-	NativeModules: {},
+	NativeModules: {
+		TrackPlayerModule: {
+			saveAndroidAutoSnapshot: (...args: unknown[]) => mockSaveAndroidAutoSnapshot(...args),
+			setAndroidAutoFavoriteState: (...args: unknown[]) =>
+				mockSetAndroidAutoFavoriteState(...args),
+			setAndroidAutoShuffleState: (...args: unknown[]) =>
+				mockSetAndroidAutoShuffleState(...args),
+			notifyAndroidAutoBrowseTreeChanged: (...args: unknown[]) =>
+				mockNotifyAndroidAutoBrowseTreeChanged(...args),
+		},
+	},
 	Platform: { OS: 'android', select: vi.fn((o: Record<string, unknown>) => o.android) },
 	AppState: { currentState: 'background', addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
 }));
@@ -62,18 +77,27 @@ vi.mock('@/src/application/services/playback-service', () => ({
 }));
 
 import {
+	ANDROID_AUTO_ACTION_SHUFFLE_FAVORITES,
+	ANDROID_AUTO_ACTION_TOGGLE_FAVORITE,
+	ANDROID_AUTO_ACTION_TOGGLE_SHUFFLE,
 	ANDROID_AUTO_RECENT_ID,
 	ANDROID_AUTO_RESUME_LAST_ID,
 	ANDROID_AUTO_ROOT_ID,
+	attemptAndroidAutoErrorRecovery,
 	buildAndroidAutoBrowseItems,
+	buildAndroidAutoSnapshot,
 	clearAndroidAutoCaches,
+	handleAndroidAutoCustomAction,
 	handleAndroidAutoPlayById,
 	searchAndroidAutoTracks,
+	syncAndroidAutoSnapshotNow,
 } from '@/src/plugins/playback/react-native-track-player/android-auto-handler';
 import { useHomeFeedStore } from '@/src/application/state/home-feed-store';
 import { useHistoryStore } from '@/src/application/state/history-store';
 import { useLibraryStore } from '@/src/application/state/library-store';
 import { usePlayerStore } from '@/src/application/state/player-store';
+import { useDownloadStore } from '@/src/application/state/download-store';
+import { useTasteProfileStore } from '@/src/application/state/taste-profile-store';
 import { useLibraryFilterStore } from '@/src/application/state/library-filter-store';
 import { TrackId } from '@/src/domain/value-objects/track-id';
 import { Duration } from '@/src/domain/value-objects/duration';
@@ -106,9 +130,18 @@ describe('AndroidAutoHandler', () => {
 			...state,
 			activeFilters: { ...state.activeFilters, downloadedOnly: false },
 		}));
-		usePlayerStore.setState({ queue: [], queueIndex: -1, currentTrack: null, status: 'idle' });
+		usePlayerStore.setState({
+			queue: [],
+			originalQueue: [],
+			queueIndex: -1,
+			currentTrack: null,
+			status: 'idle',
+			isShuffled: false,
+		});
 		useHistoryStore.getState().clearHistory();
 		useLibraryStore.setState({ tracks: [], playlists: [], favorites: new Set() });
+		useDownloadStore.setState({ downloads: new Map() });
+		useTasteProfileStore.setState({ favoritePicks: [] });
 	});
 
 	it('returns clean 4-tab Spotify-style root items when online', async () => {
@@ -183,5 +216,104 @@ describe('AndroidAutoHandler', () => {
 
 		const results = await searchAndroidAutoTracks('Kesariya');
 		expect(results.map((t) => t.title)).toEqual(['Kesariya Acoustic', 'Kesariya']);
+	});
+
+	it('includes Favorite Picks in Library and supports Shuffle All & aa:fp playback', async () => {
+		const f1 = makeTrack('fav1', 'Believer');
+		const f2 = makeTrack('fav2', 'Thunder');
+		useLibraryStore.setState({
+			tracks: [f1, f2],
+			favorites: new Set([f1.id.value, f2.id.value]),
+		});
+		useTasteProfileStore.setState({
+			favoritePicks: [
+				{
+					key: `track:${f1.id.value}`,
+					type: 'track',
+					id: f1.id.value,
+					title: f1.title,
+					subtitle: 'Arijit Singh',
+					savedAt: Date.now(),
+				},
+			],
+		});
+
+		const libraryItems = await buildAndroidAutoBrowseItems('library');
+		expect(libraryItems.some((item) => item.id === 'library_favorite_picks')).toBe(true);
+
+		const pickItems = await buildAndroidAutoBrowseItems('library_favorite_picks');
+		expect(pickItems).toHaveLength(1);
+		expect(pickItems[0]?.title).toBe('Believer');
+
+		const playedPick = await handleAndroidAutoPlayById(pickItems[0].id);
+		expect(playedPick).toBe(true);
+
+		const likedItems = await buildAndroidAutoBrowseItems('library_tracks');
+		expect(likedItems[0]?.id).toBe(ANDROID_AUTO_ACTION_SHUFFLE_FAVORITES);
+
+		const shuffled = await handleAndroidAutoPlayById(ANDROID_AUTO_ACTION_SHUFFLE_FAVORITES);
+		expect(shuffled).toBe(true);
+		expect(mockSetQueue).toHaveBeenCalledTimes(2);
+	});
+
+	it('builds native snapshot and syncs Favorite/Shuffle custom actions cleanly', async () => {
+		const current = makeTrack('cur-1', 'Tera Yaar Hoon Main');
+		usePlayerStore.setState({
+			queue: [current, makeTrack('cur-2', 'Channa Mereya')],
+			originalQueue: [current, makeTrack('cur-2', 'Channa Mereya')],
+			queueIndex: 0,
+			currentTrack: current,
+			isShuffled: false,
+		});
+		useHistoryStore.getState().addToHistory(current);
+
+		const snapshot = buildAndroidAutoSnapshot();
+		expect(snapshot[ANDROID_AUTO_ROOT_ID]?.length).toBeGreaterThanOrEqual(4);
+		expect(snapshot[ANDROID_AUTO_RECENT_ID]?.[0]?.title).toBe('Tera Yaar Hoon Main');
+
+		syncAndroidAutoSnapshotNow();
+		expect(mockSaveAndroidAutoSnapshot).toHaveBeenCalledTimes(1);
+
+		const toggledFav = await handleAndroidAutoCustomAction(ANDROID_AUTO_ACTION_TOGGLE_FAVORITE);
+		expect(toggledFav).toBe(true);
+		expect(useLibraryStore.getState().isFavorite(current.id.value)).toBe(true);
+		expect(mockSetAndroidAutoFavoriteState).toHaveBeenCalledWith(true);
+
+		const toggledShuffle = await handleAndroidAutoCustomAction(
+			ANDROID_AUTO_ACTION_TOGGLE_SHUFFLE
+		);
+		expect(toggledShuffle).toBe(true);
+		expect(usePlayerStore.getState().isShuffled).toBe(true);
+		expect(mockSetAndroidAutoShuffleState).toHaveBeenCalledWith(true);
+	});
+
+	it('recovers failed stream playback via offline downloaded track copy', async () => {
+		const failedStreamTrack = makeTrack('dl-1', 'Offline Fallback Song');
+		usePlayerStore.setState({ currentTrack: failedStreamTrack });
+		useDownloadStore.setState({
+			downloads: new Map([
+				[
+					failedStreamTrack.id.value,
+					{
+						trackId: failedStreamTrack.id.value,
+						status: 'completed',
+						progress: 100,
+						fileSize: 2048,
+						filePath: '/data/user/0/com.kurmusic.app/files/downloads/dl-1.mp3',
+						artworkUrl: '/data/user/0/com.kurmusic.app/files/artwork/dl-1.jpg',
+						title: failedStreamTrack.title,
+						artistName: 'Arijit Singh',
+						downloadedAt: Date.now(),
+					},
+				],
+			]),
+		});
+
+		const recovered = await attemptAndroidAutoErrorRecovery();
+		expect(recovered).toBe(true);
+		expect(mockSetQueue).toHaveBeenCalledTimes(1);
+
+		const secondTry = await attemptAndroidAutoErrorRecovery();
+		expect(secondTry).toBe(false);
 	});
 });

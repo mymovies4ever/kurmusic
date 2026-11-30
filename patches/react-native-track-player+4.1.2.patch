@@ -1,5 +1,5 @@
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
-index b2409a0..3d0ea5b 100644
+index b2409a0..8600668 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
 @@ -38,6 +38,19 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
@@ -60,9 +60,8 @@ index b2409a0..3d0ea5b 100644
 -            return true
 +        if (isServiceBound && ::musicService.isInitialized) {
 +            return false
-         }
- 
--        return false
++        }
++
 +        val runningService = MusicService.getInstance()
 +        if (runningService != null) {
 +            musicService = runningService
@@ -74,8 +73,9 @@ index b2409a0..3d0ea5b 100644
 +            } catch (_: Exception) {
 +            }
 +            return false
-+        }
-+
+         }
+ 
+-        return false
 +        promise.reject(
 +            "player_not_initialized",
 +            "The player is not initialized. Call setupPlayer first."
@@ -461,7 +461,7 @@ index b2409a0..3d0ea5b 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -569,61 +600,110 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -569,61 +600,134 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } catch (exception: Exception) {
              rejectWithException(callback, exception)
          }
@@ -585,10 +585,34 @@ index b2409a0..3d0ea5b 100644
 +    @ReactMethod
 +    fun setAndroidAutoPlaybackError(message: String?) {
 +        resolveMusicService()?.setAndroidAutoPlaybackError(message)
++    }
++
++    @ReactMethod
++    fun saveAndroidAutoSnapshot(snapshotJson: String) {
++        try {
++            reactApplicationContext
++                .getSharedPreferences(MusicService.AUTO_CACHE_PREFS, Context.MODE_PRIVATE)
++                .edit()
++                .putString(MusicService.AUTO_CACHE_KEY, snapshotJson)
++                .apply()
++            resolveMusicService()?.reloadAndroidAutoSnapshot()
++        } catch (e: Exception) {
++            Timber.w(e, "Failed to persist Android Auto browse snapshot")
++        }
++    }
++
++    @ReactMethod
++    fun setAndroidAutoFavoriteState(isFavorite: Boolean) {
++        resolveMusicService()?.setAndroidAutoFavoriteState(isFavorite)
++    }
++
++    @ReactMethod
++    fun setAndroidAutoShuffleState(isShuffle: Boolean) {
++        resolveMusicService()?.setAndroidAutoShuffleState(isShuffle)
      }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..6114794 100644
+index afa6b0f..d98f5bf 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -10,6 +10,11 @@ import android.os.Build
@@ -603,7 +627,7 @@ index afa6b0f..6114794 100644
  import androidx.annotation.MainThread
  import androidx.core.app.NotificationCompat
  import androidx.core.app.NotificationCompat.PRIORITY_LOW
-@@ -30,22 +35,130 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
+@@ -30,22 +35,139 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
  import com.doublesymmetry.trackplayer.utils.BundleUtils
  import com.doublesymmetry.trackplayer.utils.BundleUtils.setRating
  import com.facebook.react.HeadlessJsTaskService
@@ -628,6 +652,8 @@ index afa6b0f..6114794 100644
  import kotlin.system.exitProcess
 +import android.support.v4.media.session.PlaybackStateCompat
 +import androidx.media.MediaBrowserServiceCompat
++import org.json.JSONArray
++import org.json.JSONObject
  import timber.log.Timber
  
  @MainThread
@@ -637,12 +663,19 @@ index afa6b0f..6114794 100644
      private val binder = MusicBinder()
      private val scope = MainScope()
      private var progressUpdateJob: Job? = null
++    private var customActionSyncJob: Job? = null
 +    private var wrappedMediaSession: MediaSessionCompat? = null
 +    private val browseResults = ConcurrentHashMap<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
 +    private val searchResults = ConcurrentHashMap<String, Result<MutableList<MediaBrowserCompat.MediaItem>>>()
 +    private val pendingJsEvents = ConcurrentLinkedQueue<PendingJsEvent>()
 +    @Volatile
 +    private var jsPlaybackServiceReady = false
++    @Volatile
++    private var androidAutoFavoriteActive = false
++    @Volatile
++    private var androidAutoShuffleActive = false
++    @Volatile
++    private var cachedSnapshotMap: Map<String, List<Bundle>>? = null
 +    private val activeTasks: MutableSet<Int> = CopyOnWriteArraySet()
 +    private var headlessTaskRequested = false
 +
@@ -735,7 +768,7 @@ index afa6b0f..6114794 100644
  
      /**
       * Use [appKilledPlaybackBehavior] instead.
-@@ -94,7 +207,10 @@ class MusicService : HeadlessJsTaskService() {
+@@ -94,7 +216,10 @@ class MusicService : HeadlessJsTaskService() {
      private var compactCapabilities: List<Capability> = emptyList()
  
      override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -747,7 +780,7 @@ index afa6b0f..6114794 100644
          startAndStopEmptyNotificationToAvoidANR()
          return START_STICKY
      }
-@@ -128,7 +244,9 @@ class MusicService : HeadlessJsTaskService() {
+@@ -128,7 +253,9 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun setupPlayer(playerOptions: Bundle?) {
          if (this::player.isInitialized) {
@@ -758,7 +791,7 @@ index afa6b0f..6114794 100644
              return
          }
  
-@@ -143,7 +261,7 @@ class MusicService : HeadlessJsTaskService() {
+@@ -143,7 +270,7 @@ class MusicService : HeadlessJsTaskService() {
          val playerConfig = PlayerConfig(
              interceptPlayerActionsTriggeredExternally = true,
              handleAudioBecomingNoisy = true,
@@ -767,7 +800,7 @@ index afa6b0f..6114794 100644
              audioContentType = when(playerOptions?.getString(ANDROID_AUDIO_CONTENT_TYPE)) {
                  "music" -> AudioContentType.MUSIC
                  "speech" -> AudioContentType.SPEECH
-@@ -157,6 +275,129 @@ class MusicService : HeadlessJsTaskService() {
+@@ -157,9 +284,149 @@ class MusicService : HeadlessJsTaskService() {
          val automaticallyUpdateNotificationMetadata = playerOptions?.getBoolean(AUTO_UPDATE_METADATA, true) ?: true
  
          player = QueuedAudioPlayer(this@MusicService, playerConfig, bufferConfig, cacheConfig)
@@ -862,7 +895,23 @@ index afa6b0f..6114794 100644
 +                    override fun onSeekTo(pos: Long) { originalCallback?.onSeekTo(pos) }
 +                    override fun onSetRating(rating: RatingCompat?) { originalCallback?.onSetRating(rating) }
 +                    override fun onSetRating(rating: RatingCompat?, extras: Bundle?) { originalCallback?.onSetRating(rating, extras) }
-+                    override fun onCustomAction(action: String?, extras: Bundle?) { originalCallback?.onCustomAction(action, extras) }
++                    override fun onCustomAction(action: String?, extras: Bundle?) {
++                        when (action) {
++                            ACTION_TOGGLE_FAVORITE -> {
++                                androidAutoFavoriteActive = !androidAutoFavoriteActive
++                                applyAndroidAutoCustomActions()
++                                ensureHeadlessJsTask()
++                                emitAndroidAutoCustomAction(ACTION_TOGGLE_FAVORITE, extras)
++                            }
++                            ACTION_TOGGLE_SHUFFLE -> {
++                                androidAutoShuffleActive = !androidAutoShuffleActive
++                                applyAndroidAutoCustomActions()
++                                ensureHeadlessJsTask()
++                                emitAndroidAutoCustomAction(ACTION_TOGGLE_SHUFFLE, extras)
++                            }
++                            else -> originalCallback?.onCustomAction(action, extras)
++                        }
++                    }
 +                    override fun onCommand(command: String?, extras: Bundle?, cb: android.os.ResultReceiver?) { originalCallback?.onCommand(command, extras, cb) }
 +                    override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
 +                        return originalCallback?.onMediaButtonEvent(mediaButtonEvent) ?: super.onMediaButtonEvent(mediaButtonEvent)
@@ -897,7 +946,11 @@ index afa6b0f..6114794 100644
          player.automaticallyUpdateNotificationMetadata = automaticallyUpdateNotificationMetadata
          observeEvents()
          setupForegrounding()
-@@ -292,22 +533,26 @@ class MusicService : HeadlessJsTaskService() {
++        scheduleCustomActionSync()
+     }
+ 
+     @MainThread
+@@ -292,22 +559,26 @@ class MusicService : HeadlessJsTaskService() {
      fun add(tracks: List<Track>) {
          val items = tracks.map { it.toAudioItem() }
          player.add(items)
@@ -924,7 +977,7 @@ index afa6b0f..6114794 100644
      }
  
      @MainThread
-@@ -318,11 +563,13 @@ class MusicService : HeadlessJsTaskService() {
+@@ -318,11 +589,13 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun remove(indexes: List<Int>) {
          player.remove(indexes)
@@ -938,7 +991,7 @@ index afa6b0f..6114794 100644
      }
  
      @MainThread
-@@ -353,6 +600,7 @@ class MusicService : HeadlessJsTaskService() {
+@@ -353,6 +626,7 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun skip(index: Int) {
          player.jumpToItem(index)
@@ -946,7 +999,23 @@ index afa6b0f..6114794 100644
      }
  
      @MainThread
-@@ -739,79 +987,474 @@ class MusicService : HeadlessJsTaskService() {
+@@ -605,6 +879,7 @@ class MusicService : HeadlessJsTaskService() {
+         scope.launch {
+             event.stateChange.collect {
+                 emit(MusicEvents.PLAYBACK_STATE, getPlayerStateBundle(it))
++                scheduleCustomActionSync()
+ 
+                 if (it == AudioPlayerState.ENDED && player.nextItem == null) {
+                     emitQueueEndedEvent()
+@@ -621,6 +896,7 @@ class MusicService : HeadlessJsTaskService() {
+                         (it?.oldPosition ?: 0).toSeconds()
+                     )
+                 }
++                scheduleCustomActionSync()
+             }
+         }
+ 
+@@ -739,79 +1015,710 @@ class MusicService : HeadlessJsTaskService() {
          return bundle
      }
  
@@ -1040,24 +1109,29 @@ index afa6b0f..6114794 100644
  
 -                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
 -                    stopForeground(STOP_FOREGROUND_REMOVE)
+-                } else {
+-                    @Suppress("DEPRECATION")
+-                    stopForeground(true)
 +    fun markJsPlaybackServiceReady() {
 +        UiThreadUtil.runOnUiThread {
 +            jsPlaybackServiceReady = true
-+            val context = resolveReactContext() ?: return@runOnUiThread
-+            while (true) {
-+                val pending = pendingJsEvents.poll() ?: break
-+                if (pending.listData != null) {
-+                    emitToReactContextList(context, pending.event, pending.listData)
-                 } else {
--                    @Suppress("DEPRECATION")
--                    stopForeground(true)
-+                    emitToReactContext(context, pending.event, pending.data)
++            val context = resolveReactContext()
++            if (context != null) {
++                while (true) {
++                    val pending = pendingJsEvents.poll() ?: break
++                    if (pending.listData != null) {
++                        emitToReactContextList(context, pending.event, pending.listData)
++                    } else {
++                        emitToReactContext(context, pending.event, pending.data)
++                    }
                  }
 -
 -                stopSelf()
 -                exitProcess(0)
              }
 -            else -> {}
++            applyAndroidAutoCustomActions()
++            notifyAndroidAutoBrowseTreeChanged()
          }
      }
  
@@ -1091,29 +1165,38 @@ index afa6b0f..6114794 100644
 -        super.onDestroy()
 -        if (::player.isInitialized) {
 -            player.destroy()
--        }
 +    private fun emitAndroidAutoPlayId(mediaId: String?) {
 +        val bundle = Bundle()
 +        bundle.putString("mediaId", mediaId)
 +        emit("remote-play-id", bundle)
 +    }
- 
--        progressUpdateJob?.cancel()
++
 +    @MainThread
 +    private fun emitAndroidAutoSearchPlay(query: String?) {
 +        val bundle = Bundle()
 +        bundle.putString("query", query ?: "")
 +        emit("remote-search-play", bundle)
-     }
++    }
++
++    @MainThread
++    private fun emitAndroidAutoCustomAction(action: String, extras: Bundle?) {
++        val bundle = Bundle()
++        bundle.putString("action", action)
++        if (extras != null) {
++            bundle.putBundle("extras", extras)
+         }
++        emit("remote-custom-action", bundle)
++    }
  
-     @MainThread
+-        progressUpdateJob?.cancel()
++    @MainThread
 +    private fun playAndroidAutoNativeMediaId(mediaId: String?): Boolean {
 +        if (mediaId == null || !mediaId.startsWith(TRACK_ID_PREFIX)) return false
 +        val index = mediaId.removePrefix(TRACK_ID_PREFIX).toIntOrNull() ?: return false
 +        return playAndroidAutoNativeQueueIndex(index)
-+    }
-+
-+    @MainThread
+     }
+ 
+     @MainThread
 +    private fun playAndroidAutoNativeQueueIndex(index: Int): Boolean {
 +        if (!::player.isInitialized || index !in tracks.indices) return false
 +        player.jumpToItem(index)
@@ -1137,14 +1220,34 @@ index afa6b0f..6114794 100644
 +
 +    override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
 +        ensureHeadlessJsTask()
++        val snapshotBundles = loadSnapshotBundles(parentId)
++        if (!jsPlaybackServiceReady) {
++            if (parentId == QUEUE_ID && safeAndroidAutoTracks().isNotEmpty()) {
++                result.sendResult(buildAndroidAutoQueueItems())
++                return
++            }
++            if (!snapshotBundles.isNullOrEmpty()) {
++                result.sendResult(buildMediaItemsFromBundles(snapshotBundles))
++                return
++            }
++        }
 +        result.detach()
 +        browseResults[parentId] = result
 +        val bundle = Bundle()
 +        bundle.putString("parentId", parentId)
 +        emit("remote-browse", bundle)
 +        scope.launch {
-+            delay(if (jsPlaybackServiceReady) BROWSE_RESULT_TIMEOUT_MS else 18000L)
++            val timeoutMs = when {
++                !jsPlaybackServiceReady -> 18000L
++                !snapshotBundles.isNullOrEmpty() -> 1500L
++                else -> BROWSE_RESULT_TIMEOUT_MS
++            }
++            delay(timeoutMs)
 +            val pendingResult = browseResults.remove(parentId) ?: return@launch
++            if (!snapshotBundles.isNullOrEmpty()) {
++                pendingResult.sendResult(buildMediaItemsFromBundles(snapshotBundles))
++                return@launch
++            }
 +            pendingResult.sendResult(buildAndroidAutoBrowseItems(parentId))
 +        }
 +    }
@@ -1198,10 +1301,7 @@ index afa6b0f..6114794 100644
 +            if (it.getBoolean("singleItem", false)) {
 +                extras.putBoolean("android.media.browse.CONTENT_STYLE_SINGLE_ITEM_HINT", true)
 +            }
-+            val iconUri = it.getString("iconUri")
-+                ?.trim()
-+                ?.takeIf { uriStr -> uriStr.isNotEmpty() }
-+                ?.let { uriStr -> Uri.parse(uriStr) }
++            val iconUri = normalizeAndroidAutoIconUri(it.getString("iconUri"))
 +            val description = MediaDescriptionCompat.Builder()
 +                .setMediaId(it.getString("id"))
 +                .setTitle(it.getString("title"))
@@ -1234,6 +1334,12 @@ index afa6b0f..6114794 100644
 +        return when (parentId) {
 +            ROOT_ID -> buildAndroidAutoRootItems()
 +            QUEUE_ID -> buildAndroidAutoQueueItems()
++            "library" -> mutableListOf(
++                androidAutoMediaItem("library_downloads", "Downloaded Music", "Offline tracks on this device", browsable = true),
++                androidAutoMediaItem("library_tracks", "Liked Songs", "Your favorite music", browsable = true),
++                androidAutoMediaItem("library_playlists", "Playlists", "Your custom playlists", browsable = true),
++                androidAutoMediaItem("library_recent", "Recently Played", "Recently played tracks", browsable = true)
++            )
 +            else -> buildAndroidAutoUnavailableItems()
 +        }
 +    }
@@ -1320,7 +1426,7 @@ index afa6b0f..6114794 100644
 +            title,
 +            subtitle,
 +            browsable = false,
-+            iconUri = track.artwork
++            iconUri = normalizeAndroidAutoIconUri(track.artwork?.toString())
 +        )
 +    }
 +
@@ -1351,6 +1457,205 @@ index afa6b0f..6114794 100644
 +        } else {
 +            notifyChildrenChanged(QUEUE_ID)
 +            notifyChildrenChanged(ROOT_ID)
++            notifyChildrenChanged("home")
++            notifyChildrenChanged("library")
++            notifyChildrenChanged("library_recent")
++            notifyChildrenChanged("library_downloads")
++            notifyChildrenChanged("library_favorite_picks")
++        }
++    }
++
++    fun reloadAndroidAutoSnapshot() {
++        cachedSnapshotMap = null
++    }
++
++    private fun loadSnapshotBundles(parentId: String): List<Bundle>? {
++        val snapshot = cachedSnapshotMap ?: parseAndroidAutoSnapshot().also {
++            cachedSnapshotMap = it
++        }
++        return snapshot[parentId]
++    }
++
++    private fun parseAndroidAutoSnapshot(): Map<String, List<Bundle>> {
++        return try {
++            val prefs = getSharedPreferences(AUTO_CACHE_PREFS, Context.MODE_PRIVATE)
++            val rawJson = prefs.getString(AUTO_CACHE_KEY, null)?.takeIf { it.isNotBlank() }
++                ?: return emptyMap()
++            val rootObj = JSONObject(rawJson)
++            val map = HashMap<String, List<Bundle>>()
++            val keys = rootObj.keys()
++            while (keys.hasNext()) {
++                val parentId = keys.next()
++                val arr = rootObj.optJSONArray(parentId) ?: continue
++                val bundles = ArrayList<Bundle>(arr.length())
++                for (i in 0 until arr.length()) {
++                    val itemObj = arr.optJSONObject(i) ?: continue
++                    bundles.add(jsonObjectToBrowseBundle(itemObj))
++                }
++                map[parentId] = bundles
++            }
++            map
++        } catch (e: Exception) {
++            Timber.w(e, "Failed to parse Android Auto browse snapshot")
++            emptyMap()
++        }
++    }
++
++    private fun jsonObjectToBrowseBundle(obj: JSONObject): Bundle {
++        return Bundle().apply {
++            putString("id", obj.optString("id", ""))
++            putString("title", obj.optString("title", ""))
++            putString("subtitle", obj.optString("subtitle", ""))
++            val iconUri = obj.optString("iconUri", "")
++            if (iconUri.isNotBlank()) {
++                putString("iconUri", iconUri)
++            }
++            putBoolean("browsable", obj.optBoolean("browsable", false))
++            if (obj.has("gridBrowsable")) {
++                putBoolean("gridBrowsable", obj.optBoolean("gridBrowsable", false))
++            }
++            if (obj.has("gridPlayable")) {
++                putBoolean("gridPlayable", obj.optBoolean("gridPlayable", false))
++            }
++            val groupTitle = obj.optString("groupTitle", "")
++            if (groupTitle.isNotBlank()) {
++                putString("groupTitle", groupTitle)
++            }
++            if (obj.optBoolean("singleItem", false)) {
++                putBoolean("singleItem", true)
++            }
++        }
++    }
++
++    private fun normalizeAndroidAutoIconUri(rawUri: String?): Uri? {
++        val trimmed = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
++        if (trimmed.startsWith("http://") ||
++            trimmed.startsWith("https://") ||
++            trimmed.startsWith("content://") ||
++            trimmed.startsWith("android.resource://")
++        ) {
++            return Uri.parse(trimmed)
++        }
++        val localPath = when {
++            trimmed.startsWith("file://") -> Uri.parse(trimmed).path ?: return null
++            trimmed.startsWith("/") -> trimmed
++            else -> return Uri.parse(trimmed)
++        }
++        return Uri.Builder()
++            .scheme("content")
++            .authority("$packageName.artwork")
++            .appendPath("file")
++            .appendQueryParameter("path", localPath)
++            .build()
++    }
++
++    fun setAndroidAutoFavoriteState(isFavorite: Boolean) {
++        androidAutoFavoriteActive = isFavorite
++        applyAndroidAutoCustomActions()
++    }
++
++    fun setAndroidAutoShuffleState(isShuffle: Boolean) {
++        androidAutoShuffleActive = isShuffle
++        applyAndroidAutoCustomActions()
++    }
++
++    private fun scheduleCustomActionSync() {
++        customActionSyncJob?.cancel()
++        customActionSyncJob = scope.launch {
++            applyAndroidAutoCustomActions()
++            delay(90L)
++            applyAndroidAutoCustomActions()
++            delay(250L)
++            applyAndroidAutoCustomActions()
++        }
++    }
++
++    private fun applyAndroidAutoCustomActions() {
++        UiThreadUtil.runOnUiThread {
++            val session = wrappedMediaSession ?: return@runOnUiThread
++            val controllerState = try {
++                session.controller?.playbackState
++            } catch (_: Exception) {
++                null
++            }
++            val stateCode = controllerState?.state ?: PlaybackStateCompat.STATE_NONE
++
++            val expectedFavIcon = if (androidAutoFavoriteActive) {
++                TrackPlayerR.drawable.ic_aa_favorite_filled
++            } else {
++                TrackPlayerR.drawable.ic_aa_favorite_outline
++            }
++            val expectedShuffleIcon = if (androidAutoShuffleActive) {
++                TrackPlayerR.drawable.ic_aa_shuffle_on
++            } else {
++                TrackPlayerR.drawable.ic_aa_shuffle_off
++            }
++
++            val existingFav = controllerState?.customActions?.firstOrNull {
++                it.action == ACTION_TOGGLE_FAVORITE
++            }
++            val existingShuffle = controllerState?.customActions?.firstOrNull {
++                it.action == ACTION_TOGGLE_SHUFFLE
++            }
++            if (existingFav?.icon == expectedFavIcon && existingShuffle?.icon == expectedShuffleIcon) {
++                return@runOnUiThread
++            }
++
++            val baseActions = (controllerState?.actions ?: 0L) or
++                PlaybackStateCompat.ACTION_PLAY or
++                PlaybackStateCompat.ACTION_PAUSE or
++                PlaybackStateCompat.ACTION_PLAY_PAUSE or
++                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
++                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
++                PlaybackStateCompat.ACTION_SEEK_TO or
++                PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
++                PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
++
++            val builder = PlaybackStateCompat.Builder()
++                .setActions(baseActions)
++
++            if (controllerState != null) {
++                builder.setState(
++                    stateCode,
++                    controllerState.position,
++                    controllerState.playbackSpeed,
++                    controllerState.lastPositionUpdateTime
++                )
++                builder.setBufferedPosition(controllerState.bufferedPosition)
++                if (stateCode == PlaybackStateCompat.STATE_ERROR && controllerState.errorMessage != null) {
++                    builder.setErrorMessage(controllerState.errorCode, controllerState.errorMessage)
++                }
++                if (controllerState.activeQueueItemId != MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()) {
++                    builder.setActiveQueueItemId(controllerState.activeQueueItemId)
++                }
++                controllerState.extras?.let { builder.setExtras(it) }
++                controllerState.customActions?.forEach { existing ->
++                    if (existing.action != ACTION_TOGGLE_FAVORITE &&
++                        existing.action != ACTION_TOGGLE_SHUFFLE
++                    ) {
++                        builder.addCustomAction(existing)
++                    }
++                }
++            } else {
++                builder.setState(PlaybackStateCompat.STATE_NONE, 0L, 1f)
++            }
++
++            builder.addCustomAction(
++                PlaybackStateCompat.CustomAction.Builder(
++                    ACTION_TOGGLE_FAVORITE,
++                    if (androidAutoFavoriteActive) "Remove Favorite" else "Favorite",
++                    expectedFavIcon
++                ).build()
++            )
++            builder.addCustomAction(
++                PlaybackStateCompat.CustomAction.Builder(
++                    ACTION_TOGGLE_SHUFFLE,
++                    if (androidAutoShuffleActive) "Shuffle On" else "Shuffle",
++                    expectedShuffleIcon
++                ).build()
++            )
++
++            session.setPlaybackState(builder.build())
 +        }
 +    }
 +
@@ -1458,7 +1763,7 @@ index afa6b0f..6114794 100644
          const val EMPTY_NOTIFICATION_ID = 1
          const val STATE_KEY = "state"
          const val ERROR_KEY  = "error"
-@@ -825,6 +1468,17 @@ class MusicService : HeadlessJsTaskService() {
+@@ -825,6 +1732,21 @@ class MusicService : HeadlessJsTaskService() {
  
          const val TASK_KEY = "TrackPlayer"
  
@@ -1472,10 +1777,77 @@ index afa6b0f..6114794 100644
 +        const val ROOT_TRACK_PREVIEW_LIMIT = 6
 +        const val BROWSE_RESULT_TIMEOUT_MS = 5000L
 +        const val REACT_EVENT_REPLAY_DELAY_MS = 350L
++        const val AUTO_CACHE_PREFS = "kurmusic_auto_cache"
++        const val AUTO_CACHE_KEY = "browse_snapshot_v1"
++        const val ACTION_TOGGLE_FAVORITE = "com.kurmusic.app.action.TOGGLE_FAVORITE"
++        const val ACTION_TOGGLE_SHUFFLE = "com.kurmusic.app.action.TOGGLE_SHUFFLE"
 +
          const val MIN_BUFFER_KEY = "minBuffer"
          const val MAX_BUFFER_KEY = "maxBuffer"
          const val PLAY_BUFFER_KEY = "playBuffer"
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_favorite_filled.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_favorite_filled.xml
+new file mode 100644
+index 0000000..a8ba29f
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_favorite_filled.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z" />
++</vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_favorite_outline.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_favorite_outline.xml
+new file mode 100644
+index 0000000..458fb7c
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_favorite_outline.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M16.5,3c-1.74,0 -3.41,0.81 -4.5,2.09C10.91,3.81 9.24,3 7.5,3 4.42,3 2,5.42 2,8.5c0,3.78 3.4,6.86 8.55,11.54L12,21.35l1.45,-1.32C18.6,15.36 22,12.28 22,8.5 22,5.42 19.58,3 16.5,3zM12.1,18.55l-0.1,0.1 -0.1,-0.1C7.14,14.24 4,11.39 4,8.5 4,6.5 5.5,5 7.5,5c1.54,0 3.04,0.99 3.57,2.36h1.87C13.46,5.99 14.96,5 16.5,5c2,0 3.5,1.5 3.5,3.5 0,2.89 -3.14,5.74 -7.9,10.05z" />
++</vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_shuffle_off.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_shuffle_off.xml
+new file mode 100644
+index 0000000..93166ca
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_shuffle_off.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M10.59,9.17L5.41,4 4,5.41l5.17,5.17 1.42,-1.41zM14.5,4l2.04,2.04L4,18.59 5.41,20 17.96,7.46 20,9.5V4h-5.5zM14.83,13.41l-1.41,1.41 3.13,3.13L14.5,20H20v-5.5l-2.04,2.04 -3.13,-3.13z" />
++</vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_shuffle_on.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_shuffle_on.xml
+new file mode 100644
+index 0000000..e2920c8
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/ic_aa_shuffle_on.xml
+@@ -0,0 +1,12 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M10.59,9.17L5.41,4 4,5.41l5.17,5.17 1.42,-1.41zM14.5,4l2.04,2.04L4,18.59 5.41,20 17.96,7.46 20,9.5V4h-5.5zM14.83,13.41l-1.41,1.41 3.13,3.13L14.5,20H20v-5.5l-2.04,2.04 -3.13,-3.13z" />
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M12,21m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
++</vector>
 diff --git a/node_modules/react-native-track-player/lib/src/constants/Capability.d.ts b/node_modules/react-native-track-player/lib/src/constants/Capability.d.ts
 index dc91e09..2a54eea 100644
 --- a/node_modules/react-native-track-player/lib/src/constants/Capability.d.ts
