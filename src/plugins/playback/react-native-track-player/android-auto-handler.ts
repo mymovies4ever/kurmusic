@@ -369,6 +369,19 @@ export async function buildAndroidAutoBrowseItems(
 	}
 
 	if (parentId === 'home' || parentId === 'feed') {
+		const isOfflineOnly = useLibraryFilterStore.getState().activeFilters.downloadedOnly;
+		if (!isOfflineOnly && useHomeFeedStore.getState().sections.length === 0) {
+			try {
+				const { homeFeedService } =
+					await import('@/src/application/services/home-feed-service');
+				await homeFeedService.fetchHomeFeed();
+			} catch (error) {
+				logger.warn(
+					'Failed to fetch Home feed during Android Auto browse',
+					error instanceof Error ? error : undefined
+				);
+			}
+		}
 		return buildGroupedHomeItems();
 	}
 

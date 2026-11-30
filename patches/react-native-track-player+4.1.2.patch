@@ -588,7 +588,7 @@ index b2409a0..3d0ea5b 100644
      }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..2be4770 100644
+index afa6b0f..6114794 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -10,6 +10,11 @@ import android.os.Build
@@ -946,7 +946,7 @@ index afa6b0f..2be4770 100644
      }
  
      @MainThread
-@@ -739,79 +987,475 @@ class MusicService : HeadlessJsTaskService() {
+@@ -739,79 +987,474 @@ class MusicService : HeadlessJsTaskService() {
          return bundle
      }
  
@@ -1076,6 +1076,9 @@ index afa6b0f..2be4770 100644
      override fun onHeadlessJsTaskFinish(taskId: Int) {
 -        // This is empty so ReactNative doesn't kill this service
 +        activeTasks.remove(taskId)
++        if (activeTasks.isEmpty() && !jsPlaybackServiceReady) {
++            headlessTaskRequested = false
++        }
 +        // Keep the media browser service alive while Android Auto is connected.
 +    }
 +
@@ -1140,7 +1143,7 @@ index afa6b0f..2be4770 100644
 +        bundle.putString("parentId", parentId)
 +        emit("remote-browse", bundle)
 +        scope.launch {
-+            delay(BROWSE_RESULT_TIMEOUT_MS)
++            delay(if (jsPlaybackServiceReady) BROWSE_RESULT_TIMEOUT_MS else 18000L)
 +            val pendingResult = browseResults.remove(parentId) ?: return@launch
 +            pendingResult.sendResult(buildAndroidAutoBrowseItems(parentId))
 +        }
@@ -1158,7 +1161,7 @@ index afa6b0f..2be4770 100644
 +        bundle.putString("query", query)
 +        emit("remote-search", bundle)
 +        scope.launch {
-+            delay(BROWSE_RESULT_TIMEOUT_MS)
++            delay(if (jsPlaybackServiceReady) BROWSE_RESULT_TIMEOUT_MS else 18000L)
 +            val pendingResult = searchResults.remove(query) ?: return@launch
 +            pendingResult.sendResult(mutableListOf())
 +        }
@@ -1240,14 +1243,10 @@ index afa6b0f..2be4770 100644
 +        val queue = safeAndroidAutoTracks()
 +
 +        if (queue.isEmpty()) {
-+            items.add(
-+                androidAutoMediaItem(
-+                    OPEN_APP_ID,
-+                    "Open Kur Music",
-+                    "Choose music on your phone to start Android Auto playback",
-+                    browsable = true
-+                )
-+            )
++            items.add(androidAutoMediaItem("home", "Home", "For you, trending & radio", browsable = true))
++            items.add(androidAutoMediaItem("library_recent", "Recents", "Recently played", browsable = true))
++            items.add(androidAutoMediaItem("library", "Library", "Liked, playlists & downloads", browsable = true))
++            items.add(androidAutoMediaItem("library_downloads", "Downloads", "Offline tracks", browsable = true))
 +            return items
 +        }
 +
@@ -1356,13 +1355,13 @@ index afa6b0f..2be4770 100644
 +    }
 +
 +    private fun ensureHeadlessJsTask() {
-+        if (headlessTaskRequested && resolveReactContext() != null) return
++        if (jsPlaybackServiceReady || headlessTaskRequested) return
 +        val taskConfig = getTaskConfig(null) ?: return
 +        startTask(taskConfig)
 +    }
 +
 +    private fun startTask(taskConfig: HeadlessJsTaskConfig) {
-+        if (headlessTaskRequested && resolveReactContext() != null) return
++        if (jsPlaybackServiceReady || headlessTaskRequested) return
 +        headlessTaskRequested = true
 +
 +        UiThreadUtil.runOnUiThread {
@@ -1459,7 +1458,7 @@ index afa6b0f..2be4770 100644
          const val EMPTY_NOTIFICATION_ID = 1
          const val STATE_KEY = "state"
          const val ERROR_KEY  = "error"
-@@ -825,6 +1469,17 @@ class MusicService : HeadlessJsTaskService() {
+@@ -825,6 +1468,17 @@ class MusicService : HeadlessJsTaskService() {
  
          const val TASK_KEY = "TrackPlayer"
  

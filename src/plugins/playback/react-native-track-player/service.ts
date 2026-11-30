@@ -107,7 +107,14 @@ async function prepareRuntimeForAndroidAuto(): Promise<void> {
 	await ensureStoresHydrated();
 }
 
+let isPlaybackServiceRegistered = false;
+
 export async function PlaybackService(): Promise<void> {
+	if (isPlaybackServiceRegistered) {
+		NativeModules.TrackPlayerModule?.markAndroidAutoServiceReady?.();
+		return;
+	}
+	isPlaybackServiceRegistered = true;
 	logger.debug('PlaybackService initializing - registering remote control handlers');
 
 	TrackPlayer.addEventListener(Event.RemotePlay, () => {
