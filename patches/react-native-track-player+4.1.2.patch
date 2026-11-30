@@ -588,7 +588,7 @@ index b2409a0..3d0ea5b 100644
      }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index afa6b0f..d0352fd 100644
+index afa6b0f..2057f06 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -10,6 +10,11 @@ import android.os.Build
@@ -747,19 +747,27 @@ index afa6b0f..d0352fd 100644
          startAndStopEmptyNotificationToAvoidANR()
          return START_STICKY
      }
-@@ -128,7 +244,10 @@ class MusicService : HeadlessJsTaskService() {
+@@ -128,7 +244,9 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun setupPlayer(playerOptions: Bundle?) {
          if (this::player.isInitialized) {
 -            print("Player was initialized. Prevent re-initializing again")
 +            playerOptions?.let {
 +                player.automaticallyUpdateNotificationMetadata = it.getBoolean(AUTO_UPDATE_METADATA, true)
-+                player.playerOptions.handleAudioFocus = it.getBoolean(AUTO_HANDLE_INTERRUPTIONS, true)
 +            }
              return
          }
  
-@@ -157,6 +276,107 @@ class MusicService : HeadlessJsTaskService() {
+@@ -143,7 +261,7 @@ class MusicService : HeadlessJsTaskService() {
+         val playerConfig = PlayerConfig(
+             interceptPlayerActionsTriggeredExternally = true,
+             handleAudioBecomingNoisy = true,
+-            handleAudioFocus = playerOptions?.getBoolean(AUTO_HANDLE_INTERRUPTIONS) ?: false,
++            handleAudioFocus = playerOptions?.getBoolean(AUTO_HANDLE_INTERRUPTIONS, true) ?: true,
+             audioContentType = when(playerOptions?.getString(ANDROID_AUDIO_CONTENT_TYPE)) {
+                 "music" -> AudioContentType.MUSIC
+                 "speech" -> AudioContentType.SPEECH
+@@ -157,6 +275,107 @@ class MusicService : HeadlessJsTaskService() {
          val automaticallyUpdateNotificationMetadata = playerOptions?.getBoolean(AUTO_UPDATE_METADATA, true) ?: true
  
          player = QueuedAudioPlayer(this@MusicService, playerConfig, bufferConfig, cacheConfig)
@@ -867,7 +875,7 @@ index afa6b0f..d0352fd 100644
          player.automaticallyUpdateNotificationMetadata = automaticallyUpdateNotificationMetadata
          observeEvents()
          setupForegrounding()
-@@ -292,22 +512,26 @@ class MusicService : HeadlessJsTaskService() {
+@@ -292,22 +511,26 @@ class MusicService : HeadlessJsTaskService() {
      fun add(tracks: List<Track>) {
          val items = tracks.map { it.toAudioItem() }
          player.add(items)
@@ -894,7 +902,7 @@ index afa6b0f..d0352fd 100644
      }
  
      @MainThread
-@@ -318,11 +542,13 @@ class MusicService : HeadlessJsTaskService() {
+@@ -318,11 +541,13 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun remove(indexes: List<Int>) {
          player.remove(indexes)
@@ -908,7 +916,7 @@ index afa6b0f..d0352fd 100644
      }
  
      @MainThread
-@@ -353,6 +579,7 @@ class MusicService : HeadlessJsTaskService() {
+@@ -353,6 +578,7 @@ class MusicService : HeadlessJsTaskService() {
      @MainThread
      fun skip(index: Int) {
          player.jumpToItem(index)
@@ -916,7 +924,7 @@ index afa6b0f..d0352fd 100644
      }
  
      @MainThread
-@@ -739,79 +966,475 @@ class MusicService : HeadlessJsTaskService() {
+@@ -739,79 +965,475 @@ class MusicService : HeadlessJsTaskService() {
          return bundle
      }
  
@@ -1429,7 +1437,7 @@ index afa6b0f..d0352fd 100644
          const val EMPTY_NOTIFICATION_ID = 1
          const val STATE_KEY = "state"
          const val ERROR_KEY  = "error"
-@@ -825,6 +1448,17 @@ class MusicService : HeadlessJsTaskService() {
+@@ -825,6 +1447,17 @@ class MusicService : HeadlessJsTaskService() {
  
          const val TASK_KEY = "TrackPlayer"
  
