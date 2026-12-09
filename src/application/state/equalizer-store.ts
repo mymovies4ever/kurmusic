@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -140,7 +141,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 			setEnabled: (enabled: boolean) => {
 				set({ isEnabled: enabled });
 				// Sync to native module
-				if (get().isNativeAvailable) {
+				if (Platform.OS !== 'web' && get().isNativeAvailable) {
 					AudioEqualizer.setEnabled(enabled).catch((error: unknown) => {
 						logger.error('Failed to set equalizer enabled state', toError(error));
 					});
@@ -151,7 +152,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 				const newEnabled = !get().isEnabled;
 				set({ isEnabled: newEnabled });
 				// Sync to native module
-				if (get().isNativeAvailable) {
+				if (Platform.OS !== 'web' && get().isNativeAvailable) {
 					AudioEqualizer.setEnabled(newEnabled).catch((error: unknown) => {
 						logger.error('Failed to toggle equalizer', toError(error));
 					});
@@ -166,7 +167,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 						customGains: [...preset.gains],
 					});
 					// Sync to native module
-					if (get().isNativeAvailable) {
+					if (Platform.OS !== 'web' && get().isNativeAvailable) {
 						const millibels = preset.gains.map(dbToMillibels);
 						AudioEqualizer.setBandLevels(millibels).catch((error: unknown) => {
 							logger.error(
@@ -187,7 +188,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 					selectedPresetId: 'custom',
 				});
 				// Sync to native module
-				if (state.isNativeAvailable) {
+				if (Platform.OS !== 'web' && state.isNativeAvailable) {
 					AudioEqualizer.setBandLevel(bandIndex, dbToMillibels(gain)).catch(
 						(error: unknown) => {
 							logger.error('Failed to set band level', toError(error));
@@ -202,7 +203,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 					customGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 				});
 				// Sync to native module
-				if (get().isNativeAvailable) {
+				if (Platform.OS !== 'web' && get().isNativeAvailable) {
 					const flatLevels = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 					AudioEqualizer.setBandLevels(flatLevels).catch((error: unknown) => {
 						logger.error('Failed to reset equalizer to flat', toError(error));
@@ -217,7 +218,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 					customGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
 				});
 				// Sync to native module
-				if (get().isNativeAvailable) {
+				if (Platform.OS !== 'web' && get().isNativeAvailable) {
 					AudioEqualizer.setEnabled(false).catch((error: unknown) => {
 						logger.error('Failed to disable equalizer', toError(error));
 					});
@@ -229,6 +230,17 @@ export const useEqualizerStore = create<EqualizerState>()(
 			},
 
 			initializeNative: async () => {
+				if (Platform.OS === 'web') {
+					const hasWebAudio =
+						typeof window !== 'undefined' &&
+						Boolean(
+							window.AudioContext ||
+							(window as unknown as { webkitAudioContext?: typeof AudioContext })
+								.webkitAudioContext
+						);
+					set({ isNativeAvailable: hasWebAudio });
+					return;
+				}
 				try {
 					if (!AudioEqualizer.isNativeModuleAvailable()) {
 						logger.warn('Native equalizer module not available');
@@ -260,6 +272,7 @@ export const useEqualizerStore = create<EqualizerState>()(
 			},
 
 			syncToNative: async () => {
+				if (Platform.OS === 'web') return;
 				const state = get();
 				if (!state.isNativeAvailable) return;
 

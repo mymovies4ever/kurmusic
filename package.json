@@ -17,6 +17,7 @@
 		"prebuild": "expo prebuild --clean",
 		"android": "expo run:android",
 		"web": "expo start --web",
+		"build:web": "expo export --platform web --output-dir dist",
 		"lint": "expo lint",
 		"format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css}\"",
 		"format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,css}\"",

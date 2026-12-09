@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { getLogger } from '@shared/services/logger';
 import { getHomeContentLanguageCookie } from '@/src/application/state/settings-store';
 import type {
@@ -474,7 +475,10 @@ export class JioSaavnClient {
 		params: Record<string, string | number | undefined>,
 		options: { language?: string; signal?: AbortSignal; ttlMs?: number } = {}
 	): Promise<T> {
-		const url = new URL(`${WEB_API_BASE_URL}${WEB_API_PATH}`);
+		const isBrowserWeb = Platform.OS === 'web' && typeof window !== 'undefined';
+		const url = isBrowserWeb
+			? new URL('/api/saavn', window.location.origin)
+			: new URL(`${WEB_API_BASE_URL}${WEB_API_PATH}`);
 		url.searchParams.set('__call', call);
 
 		if (options.language) {
@@ -484,6 +488,14 @@ export class JioSaavnClient {
 		for (const [key, value] of Object.entries(params)) {
 			if (value !== undefined && value !== null && value !== '') {
 				url.searchParams.set(key, String(value));
+			}
+		}
+
+		const languageCookie = this._buildLanguageCookie(options.language);
+		if (isBrowserWeb) {
+			const rawLang = languageCookie.replace(/^L=/, '');
+			if (rawLang) {
+				url.searchParams.set('lang', decodeURIComponent(rawLang));
 			}
 		}
 
@@ -500,14 +512,20 @@ export class JioSaavnClient {
 
 		const requestPromise = (async () => {
 			try {
-				const response = await fetch(url.toString(), {
+				const requestTarget = isBrowserWeb
+					? `${url.pathname}${url.search}`
+					: url.toString();
+				const headers: Record<string, string> = {
+					Accept: 'application/json, text/plain, */*',
+				};
+				if (!isBrowserWeb) {
+					headers['User-Agent'] =
+						'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
+					headers.cookie = languageCookie;
+				}
+				const response = await fetch(requestTarget, {
 					method: 'GET',
-					headers: {
-						Accept: 'application/json, text/plain, */*',
-						'User-Agent':
-							'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
-						cookie: this._buildLanguageCookie(options.language),
-					},
+					headers,
 					signal: options.signal,
 				});
 

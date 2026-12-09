@@ -747,8 +747,13 @@ export class PlaybackService {
 				store._setDuration(event.duration);
 				break;
 			case 'ended':
+			case 'remote-skip-next':
 				logger.debug(`${event.type} received - calling skipToNext`);
 				setTimeout(() => this.skipToNext(), 0);
+				break;
+			case 'remote-skip-previous':
+				logger.debug(`${event.type} received - calling skipToPrevious`);
+				setTimeout(() => this.skipToPrevious(), 0);
 				break;
 			case 'error':
 				this._handlePlaybackErrorEvent(event, store);

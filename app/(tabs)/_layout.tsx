@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Tabs, router } from 'expo-router';
-import { View, Pressable, StyleSheet } from 'react-native';
+import { View, Pressable, StyleSheet, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, IconButton } from 'react-native-paper';
@@ -276,7 +276,7 @@ function CustomTabBar({ state, navigation, tabOrder, onActiveTabChange }: Custom
 								accessibilityLabel={config.title}
 								accessibilityState={{ selected: isFocused }}
 							>
-								{config.lottieSource ? (
+								{Platform.OS !== 'web' && config.lottieSource ? (
 									<LottieTabIcon
 										source={config.lottieSource}
 										isFocused={isFocused}

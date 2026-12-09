@@ -1,6 +1,8 @@
 const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
 
+const { handleSaavnProxy, handleStreamProxy } = require('./lib/web-proxy');
+
 const config = getDefaultConfig(__dirname);
 
 config.transformer = {
@@ -31,6 +33,21 @@ config.resolver = {
 				type: 'sourceFile',
 			};
 		}
+		if (platform === 'web' && moduleName === 'apk-installer') {
+			return {
+				filePath: path.resolve(__dirname, 'modules/apk-installer/src/index.ts'),
+				type: 'sourceFile',
+			};
+		}
+		if (platform === 'web' && (moduleName === 'zustand' || moduleName.startsWith('zustand/'))) {
+			const subpath =
+				moduleName === 'zustand' ? 'index.js' : `${moduleName.slice('zustand/'.length)}.js`;
+			const cjsPath = path.resolve(__dirname, 'node_modules/zustand', subpath);
+			return {
+				filePath: cjsPath,
+				type: 'sourceFile',
+			};
+		}
 		return context.resolveRequest(context, moduleName, platform);
 	},
 };
@@ -39,6 +56,12 @@ config.server = {
 	...config.server,
 	enhanceMiddleware: (middleware) => {
 		return (req, res, next) => {
+			if (req.url && req.url.startsWith('/api/saavn')) {
+				return handleSaavnProxy(req, res);
+			}
+			if (req.url && req.url.startsWith('/api/stream')) {
+				return handleStreamProxy(req, res);
+			}
 			res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
 			res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
 			return middleware(req, res, next);
