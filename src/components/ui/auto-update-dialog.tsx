@@ -5,7 +5,7 @@
  * download progress bar, and options for Update Now, Later, and Skip Version.
  */
 
-import { StyleSheet, View, ScrollView, ActivityIndicator } from 'react-native';
+import { StyleSheet, View, ScrollView, ActivityIndicator, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { Dialog, Portal, Text, Button, Divider, ProgressBar } from 'react-native-paper';
 import { useState, useEffect, useCallback } from 'react';
@@ -52,7 +52,13 @@ export function AutoUpdateDialog() {
 	useEffect(() => {
 		let isMounted = true;
 
-		// Perform background update check 1.5 seconds after app startup
+		// Perform background update check 1.5 seconds after app startup (Android only)
+		if (Platform.OS !== 'android') {
+			return () => {
+				isMounted = false;
+			};
+		}
+
 		const timer = setTimeout(() => {
 			if (isMounted) {
 				performUpdateCheck();
