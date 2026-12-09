@@ -58,7 +58,15 @@ export function VersionDialog({ visible, onDismiss }: VersionDialogProps) {
 
 	const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 	const expoSdkVersion = Constants.expoConfig?.sdkVersion ?? 'Unknown';
-	const platformVersion = `${Platform.OS === 'ios' ? 'iOS' : 'Android'} ${Platform.Version}`;
+	const isWeb = Platform.OS === 'web';
+	const platformVersion = isWeb
+		? 'Web Browser'
+		: `${Platform.OS === 'ios' ? 'iOS' : 'Android'} ${Platform.Version}`;
+	const architectureLabel = isWeb
+		? 'Web Audio API'
+		: Platform.OS === 'ios'
+			? 'arm64'
+			: 'arm64-v8a';
 
 	// Update Checking State
 	const [updateState, setUpdateState] = useState<
@@ -167,148 +175,172 @@ export function VersionDialog({ visible, onDismiss }: VersionDialogProps) {
 						<InfoRow icon={CodeIcon} label={'Build'} value={'You Are Special'} />
 						<InfoRow icon={CodeIcon} label={'Expo SDK'} value={expoSdkVersion} />
 						<InfoRow icon={SmartphoneIcon} label={'Platform'} value={platformVersion} />
-						<InfoRow
-							icon={CpuIcon}
-							label={'Architecture'}
-							value={Platform.OS === 'ios' ? 'arm64' : 'arm64-v8a'}
-						/>
+						<InfoRow icon={CpuIcon} label={'Architecture'} value={architectureLabel} />
 					</View>
 
-					<Divider style={[styles.divider, { backgroundColor: colors.outlineVariant }]} />
+					{!isWeb && (
+						<>
+							<Divider
+								style={[styles.divider, { backgroundColor: colors.outlineVariant }]}
+							/>
 
-					{/* Update Actions Display Section */}
-					<View style={styles.updateContainer}>
-						{updateState === 'idle' && (
-							<Button
-								mode={'outlined'}
-								icon={() => (
-									<Icon as={PackageIcon} size={16} color={colors.primary} />
+							{/* Update Actions Display Section */}
+							<View style={styles.updateContainer}>
+								{updateState === 'idle' && (
+									<Button
+										mode={'outlined'}
+										icon={() => (
+											<Icon
+												as={PackageIcon}
+												size={16}
+												color={colors.primary}
+											/>
+										)}
+										onPress={handleCheckForUpdates}
+										textColor={colors.primary}
+										style={{ borderColor: colors.outline }}
+									>
+										Check for Updates
+									</Button>
 								)}
-								onPress={handleCheckForUpdates}
-								textColor={colors.primary}
-								style={{ borderColor: colors.outline }}
-							>
-								Check for Updates
-							</Button>
-						)}
 
-						{updateState === 'checking' && (
-							<View style={styles.rowCenter}>
-								<ActivityIndicator size={'small'} color={colors.primary} />
-								<Text
-									variant={'bodyMedium'}
-									style={{ color: colors.onSurfaceVariant }}
-								>
-									Checking repository for updates...
-								</Text>
-							</View>
-						)}
+								{updateState === 'checking' && (
+									<View style={styles.rowCenter}>
+										<ActivityIndicator size={'small'} color={colors.primary} />
+										<Text
+											variant={'bodyMedium'}
+											style={{ color: colors.onSurfaceVariant }}
+										>
+											Checking repository for updates...
+										</Text>
+									</View>
+								)}
 
-						{updateState === 'up-to-date' && (
-							<View style={styles.rowCenter}>
-								<Icon as={CheckCircle2Icon} size={20} color={colors.primary} />
-								<Text variant={'bodyMedium'} style={{ color: colors.onSurface }}>
-									App is up to date!
-								</Text>
-							</View>
-						)}
-
-						{updateState === 'available' && (
-							<View style={styles.updateAvailableBox}>
-								<Text
-									variant={'bodyMedium'}
-									style={{ color: colors.onSurface, fontWeight: '600' }}
-								>
-									Update Available: v{latestVersion}
-								</Text>
-								<Text
-									variant={'bodySmall'}
-									style={{ color: colors.onSurfaceVariant, marginBottom: 8 }}
-								>
-									A newer version is ready in the cloud.
-								</Text>
-								<Button
-									mode={'contained'}
-									icon={() => (
+								{updateState === 'up-to-date' && (
+									<View style={styles.rowCenter}>
 										<Icon
-											as={DownloadIcon}
-											size={16}
-											color={colors.onPrimary}
+											as={CheckCircle2Icon}
+											size={20}
+											color={colors.primary}
 										/>
-									)}
-									onPress={handleDownloadUpdate}
-									textColor={colors.onPrimary}
-								>
-									Download & Install
-								</Button>
-							</View>
-						)}
+										<Text
+											variant={'bodyMedium'}
+											style={{ color: colors.onSurface }}
+										>
+											App is up to date!
+										</Text>
+									</View>
+								)}
 
-						{updateState === 'downloading' && (
-							<View style={styles.progressBox}>
-								<Text
-									variant={'bodyMedium'}
-									style={{ color: colors.onSurface, marginBottom: 4 }}
-								>
-									Downloading update: {Math.round(downloadProgress * 100)}%
-								</Text>
-								<ProgressBar
-									progress={downloadProgress}
-									color={colors.primary}
-									style={styles.progressBar}
-								/>
-							</View>
-						)}
+								{updateState === 'available' && (
+									<View style={styles.updateAvailableBox}>
+										<Text
+											variant={'bodyMedium'}
+											style={{ color: colors.onSurface, fontWeight: '600' }}
+										>
+											Update Available: v{latestVersion}
+										</Text>
+										<Text
+											variant={'bodySmall'}
+											style={{
+												color: colors.onSurfaceVariant,
+												marginBottom: 8,
+											}}
+										>
+											A newer version is ready in the cloud.
+										</Text>
+										<Button
+											mode={'contained'}
+											icon={() => (
+												<Icon
+													as={DownloadIcon}
+													size={16}
+													color={colors.onPrimary}
+												/>
+											)}
+											onPress={handleDownloadUpdate}
+											textColor={colors.onPrimary}
+										>
+											Download & Install
+										</Button>
+									</View>
+								)}
 
-						{updateState === 'ready' && (
-							<View style={styles.updateAvailableBox}>
-								<View style={styles.rowCenter}>
-									<Icon as={CheckCircle2Icon} size={20} color={colors.primary} />
-									<Text
-										variant={'bodyMedium'}
-										style={{ color: colors.onSurface, fontWeight: '600' }}
-									>
-										Download Completed!
-									</Text>
-								</View>
-								<Button
-									mode={'contained'}
-									onPress={handleInstallUpdate}
-									textColor={colors.onPrimary}
-									style={{ marginTop: 8 }}
-								>
-									Launch Installer
-								</Button>
-							</View>
-						)}
+								{updateState === 'downloading' && (
+									<View style={styles.progressBox}>
+										<Text
+											variant={'bodyMedium'}
+											style={{ color: colors.onSurface, marginBottom: 4 }}
+										>
+											Downloading update: {Math.round(downloadProgress * 100)}
+											%
+										</Text>
+										<ProgressBar
+											progress={downloadProgress}
+											color={colors.primary}
+											style={styles.progressBar}
+										/>
+									</View>
+								)}
 
-						{updateState === 'error' && (
-							<View style={styles.errorBox}>
-								<Icon as={AlertCircleIcon} size={20} color={colors.error} />
-								<View style={{ flex: 1 }}>
-									<Text
-										variant={'bodyMedium'}
-										style={{ color: colors.error, fontWeight: '600' }}
-									>
-										Update failed
-									</Text>
-									<Text
-										variant={'bodySmall'}
-										style={{ color: colors.onErrorContainer }}
-									>
-										Could not fetch or install release APK.
-									</Text>
-								</View>
-								<Button
-									mode={'text'}
-									onPress={handleCheckForUpdates}
-									textColor={colors.primary}
-								>
-									Retry
-								</Button>
+								{updateState === 'ready' && (
+									<View style={styles.updateAvailableBox}>
+										<View style={styles.rowCenter}>
+											<Icon
+												as={CheckCircle2Icon}
+												size={20}
+												color={colors.primary}
+											/>
+											<Text
+												variant={'bodyMedium'}
+												style={{
+													color: colors.onSurface,
+													fontWeight: '600',
+												}}
+											>
+												Download Completed!
+											</Text>
+										</View>
+										<Button
+											mode={'contained'}
+											onPress={handleInstallUpdate}
+											textColor={colors.onPrimary}
+											style={{ marginTop: 8 }}
+										>
+											Launch Installer
+										</Button>
+									</View>
+								)}
+
+								{updateState === 'error' && (
+									<View style={styles.errorBox}>
+										<Icon as={AlertCircleIcon} size={20} color={colors.error} />
+										<View style={{ flex: 1 }}>
+											<Text
+												variant={'bodyMedium'}
+												style={{ color: colors.error, fontWeight: '600' }}
+											>
+												Update failed
+											</Text>
+											<Text
+												variant={'bodySmall'}
+												style={{ color: colors.onErrorContainer }}
+											>
+												Could not fetch or install release APK.
+											</Text>
+										</View>
+										<Button
+											mode={'text'}
+											onPress={handleCheckForUpdates}
+											textColor={colors.primary}
+										>
+											Retry
+										</Button>
+									</View>
+								)}
 							</View>
-						)}
-					</View>
+						</>
+					)}
 				</Dialog.Content>
 				<Dialog.Actions style={styles.actions}>
 					<Button

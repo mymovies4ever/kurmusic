@@ -16,4 +16,5 @@ export interface PlayerContentProps {
 	readonly onSkipPrevious: () => void;
 	readonly onSkipNext: () => void;
 	readonly onOpenQueue: () => void;
+	readonly onAddToPlaylist?: () => void;
 }

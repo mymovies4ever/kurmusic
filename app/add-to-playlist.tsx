@@ -12,6 +12,7 @@ import { CreatePlaylistSheet } from '@/src/components/playlist/create-playlist-s
 import { MediaListItem } from '@/src/components/media-list/media-list-item';
 import { PlaylistListItem } from '@/src/components/media-list/playlist-list-item';
 import { useLibraryStore, usePlaylists, useTrack } from '@/src/application/state/library-store';
+import { useCurrentTrack } from '@/src/application/state/player-store';
 import { useToast } from '@/src/hooks/use-toast';
 import { useAppTheme } from '@/lib/theme';
 import { getBestArtwork } from '@/src/domain/value-objects/artwork';
@@ -28,7 +29,19 @@ export default function AddToPlaylistScreen() {
 	const [isCreateSheetOpen, setIsCreateSheetOpen] = useState(false);
 
 	const trackFromStore = useTrack(trackId);
-	const track = trackFromStore ?? (trackData ? (JSON.parse(trackData) as Track) : undefined);
+	const currentTrack = useCurrentTrack();
+	const parsedTrack = (() => {
+		if (!trackData) return undefined;
+		try {
+			return JSON.parse(trackData) as Track;
+		} catch {
+			return undefined;
+		}
+	})();
+	const track =
+		trackFromStore ??
+		parsedTrack ??
+		(currentTrack && currentTrack.id.value === trackId ? currentTrack : undefined);
 	const playlists = usePlaylists();
 	const addTrackToPlaylist = useLibraryStore((state) => state.addTrackToPlaylist);
 

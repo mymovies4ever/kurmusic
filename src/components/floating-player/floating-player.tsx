@@ -207,6 +207,17 @@ function FloatingTrackInfo() {
 		usePlayerUIStore.getState().openQueueSheet();
 	}, []);
 
+	const handleAddToPlaylist = useCallback(() => {
+		if (!currentTrack) return;
+		router.push({
+			pathname: '/add-to-playlist',
+			params: {
+				trackId: currentTrack.id.value,
+				trackData: JSON.stringify(currentTrack),
+			},
+		});
+	}, [currentTrack]);
+
 	return (
 		<PlayerContent
 			artworkUrl={artworkUrl}
@@ -220,6 +231,7 @@ function FloatingTrackInfo() {
 			onSkipPrevious={handleSkipPrevious}
 			onSkipNext={handleSkipNext}
 			onOpenQueue={handleOpenQueue}
+			onAddToPlaylist={currentTrack ? handleAddToPlaylist : undefined}
 		/>
 	);
 }

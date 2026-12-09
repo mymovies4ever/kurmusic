@@ -1,4 +1,4 @@
-import { View, StyleSheet } from 'react-native';
+import { Platform, View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,6 +23,8 @@ import {
 	CheckIcon,
 	LoaderCircleIcon,
 	ListMusic,
+	ListPlus,
+	ThumbsUp,
 } from 'lucide-react-native';
 import { PlayerControls } from '@/src/components/player/player-controls';
 import { ProgressBar } from '@/src/components/player/progress-bar';
@@ -133,6 +135,17 @@ function PlayerScreenContent() {
 		}
 		void startDownload(currentTrack);
 	}, [currentTrack, isDownloaded, isDownloading, startDownload]);
+
+	const handleAddToPlaylist = useCallback(() => {
+		if (!currentTrack) return;
+		router.push({
+			pathname: '/add-to-playlist',
+			params: {
+				trackId: currentTrack.id.value,
+				trackData: JSON.stringify(currentTrack),
+			},
+		});
+	}, [currentTrack]);
 
 	const artwork = currentTrack ? getLargestArtwork(currentTrack.artwork) : undefined;
 	const artworkUrl = artwork?.url;
@@ -329,19 +342,42 @@ function PlayerScreenContent() {
 								style={styles.trackActions}
 							>
 								<IconButton
-									icon={() => (
-										<LottieView
-											ref={lottieRef}
-											source={coloredSource}
-											style={styles.favoriteIcon}
-											autoPlay={false}
-											loop={false}
-										/>
-									)}
+									icon={() =>
+										Platform.OS === 'web' ? (
+											<Icon
+												as={ThumbsUp}
+												size={21}
+												color={
+													isFavorite
+														? colors.primary
+														: colors.onSurfaceVariant
+												}
+											/>
+										) : (
+											<LottieView
+												ref={lottieRef}
+												source={coloredSource}
+												style={styles.favoriteIcon}
+												autoPlay={false}
+												loop={false}
+											/>
+										)
+									}
 									onPress={handleToggleFavorite}
 									accessibilityLabel={
 										isFavorite ? 'Remove from favorites' : 'Add to favorites'
 									}
+								/>
+								<IconButton
+									icon={() => (
+										<Icon
+											as={ListPlus}
+											size={21}
+											color={colors.onSurfaceVariant}
+										/>
+									)}
+									onPress={handleAddToPlaylist}
+									accessibilityLabel={'Add to playlist'}
 								/>
 								<IconButton
 									icon={() => (

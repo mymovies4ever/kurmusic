@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useShallow } from 'zustand/react/shallow';
@@ -73,6 +73,7 @@ import { homeFeedService } from '@/src/application/services/home-feed-service';
 import { resolveDisplayFont, useAppTheme } from '@/lib/theme';
 
 export default function SettingsScreen({ isTab = false }: { readonly isTab?: boolean } = {}) {
+	const isWeb = Platform.OS === 'web';
 	const { homeLanguages } = useLocalSearchParams<{ homeLanguages?: string }>();
 	const { colors } = useAppTheme();
 	const homeContentPreferences = useHomeContentPreferences();
@@ -505,8 +506,8 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 					<View style={styles.heroMetrics}>
 						<SettingsHeroMetric label={'Tracks'} value={tracksCount.toString()} />
 						<SettingsHeroMetric
-							label={'Downloads'}
-							value={stats.completedCount.toString()}
+							label={isWeb ? 'Playlists' : 'Downloads'}
+							value={(isWeb ? playlistsCount : stats.completedCount).toString()}
 						/>
 						<SettingsHeroMetric label={'Favorites'} value={favoritesCount.toString()} />
 					</View>
@@ -517,24 +518,35 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 							value={homeLanguageLabel}
 							onPress={() => setHomeLanguagesSheetVisible(true)}
 						/>
-						<SettingsQuickAction
-							icon={WifiOffIcon}
-							label={'Offline'}
-							value={offlineMode ? 'On' : 'Off'}
-							onPress={toggleOfflineMode}
-						/>
+						{!isWeb && (
+							<SettingsQuickAction
+								icon={WifiOffIcon}
+								label={'Offline'}
+								value={offlineMode ? 'On' : 'Off'}
+								onPress={toggleOfflineMode}
+							/>
+						)}
 						<SettingsQuickAction
 							icon={SlidersHorizontalIcon}
 							label={'Equalizer'}
 							value={eqEnabled ? currentPreset.name : 'Off'}
 							onPress={openEqualizerSheet}
 						/>
-						<SettingsQuickAction
-							icon={SparklesIcon}
-							label={'Clear Cache'}
-							value={'Clean'}
-							onPress={handleClearCache}
-						/>
+						{isWeb ? (
+							<SettingsQuickAction
+								icon={FolderUpIcon}
+								label={'Backup'}
+								value={'Export'}
+								onPress={handleExportBackup}
+							/>
+						) : (
+							<SettingsQuickAction
+								icon={SparklesIcon}
+								label={'Clear Cache'}
+								value={'Clean'}
+								onPress={handleClearCache}
+							/>
+						)}
 					</View>
 				</Surface>
 
@@ -596,13 +608,15 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 				</SettingsSection>
 
 				<SettingsSection title={'Playback'}>
-					<SettingsItem
-						icon={WifiOffIcon}
-						title={'Offline mode'}
-						subtitle={'Show only downloaded songs'}
-						rightElement={offlineModeSwitch}
-						onPress={toggleOfflineMode}
-					/>
+					{!isWeb && (
+						<SettingsItem
+							icon={WifiOffIcon}
+							title={'Offline mode'}
+							subtitle={'Show only downloaded songs'}
+							rightElement={offlineModeSwitch}
+							onPress={toggleOfflineMode}
+						/>
+					)}
 					<SettingsItem
 						icon={MusicIcon}
 						title={'Autoplay similar songs'}
@@ -644,36 +658,38 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 					/>
 				</SettingsSection>
 
-				<SettingsSection title={'Storage & Maintenance'}>
-					<SettingsItem
-						icon={HardDriveIcon}
-						title={'Default download directory'}
-						subtitle={downloadLocationLabel}
-						onPress={() => setDownloadLocationSheetVisible(true)}
-						showChevron
-					/>
-					<SettingsItem
-						icon={HardDriveIcon}
-						title={'Storage used'}
-						subtitle={`${formatFileSize(stats.totalSize)} - ${stats.completedCount} downloaded files`}
-					/>
-					<SettingsItem
-						icon={SparklesIcon}
-						title={'Clear temporary cache'}
-						subtitle={'Free up image and temporary data memory'}
-						onPress={handleClearCache}
-						showChevron
-					/>
-					{stats.completedCount > 0 && (
+				{!isWeb && (
+					<SettingsSection title={'Storage & Maintenance'}>
 						<SettingsItem
-							icon={TrashIcon}
-							title={'Clear all downloads'}
-							subtitle={'Remove all downloaded audio files'}
-							onPress={handleClearDownloads}
-							destructive
+							icon={HardDriveIcon}
+							title={'Default download directory'}
+							subtitle={downloadLocationLabel}
+							onPress={() => setDownloadLocationSheetVisible(true)}
+							showChevron
 						/>
-					)}
-				</SettingsSection>
+						<SettingsItem
+							icon={HardDriveIcon}
+							title={'Storage used'}
+							subtitle={`${formatFileSize(stats.totalSize)} - ${stats.completedCount} downloaded files`}
+						/>
+						<SettingsItem
+							icon={SparklesIcon}
+							title={'Clear temporary cache'}
+							subtitle={'Free up image and temporary data memory'}
+							onPress={handleClearCache}
+							showChevron
+						/>
+						{stats.completedCount > 0 && (
+							<SettingsItem
+								icon={TrashIcon}
+								title={'Clear all downloads'}
+								subtitle={'Remove all downloaded audio files'}
+								onPress={handleClearDownloads}
+								destructive
+							/>
+						)}
+					</SettingsSection>
+				)}
 
 				<SettingsSection title={'Library'}>
 					<SettingsItem
@@ -766,7 +782,11 @@ export default function SettingsScreen({ isTab = false }: { readonly isTab?: boo
 					<SettingsItem
 						icon={InfoIcon}
 						title={'Version & Build Info'}
-						subtitle={`v${appVersion} • Tap for details and updates`}
+						subtitle={
+							isWeb
+								? `v${appVersion} • Tap for build details`
+								: `v${appVersion} • Tap for details and updates`
+						}
 						onPress={() => setVersionDialogVisible(true)}
 						showChevron
 					/>
@@ -999,6 +1019,9 @@ const styles = StyleSheet.create({
 	scrollContent: {
 		paddingTop: 4,
 		paddingBottom: 32,
+		width: '100%',
+		maxWidth: 820,
+		alignSelf: 'center',
 	},
 	hero: {
 		borderRadius: 22,

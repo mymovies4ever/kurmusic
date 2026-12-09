@@ -5,10 +5,10 @@
  */
 
 import React, { useCallback, useMemo } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, type GestureResponderEvent } from 'react-native';
 import { Image } from 'expo-image';
 import { IconButton, Text } from 'react-native-paper';
-import { Play, Pause, SkipBack, SkipForward } from 'lucide-react-native';
+import { Play, Pause, SkipBack, SkipForward, ListPlus } from 'lucide-react-native';
 import { AudioWaveform } from '@/src/components/ui/audio-waveform';
 import { useAppTheme } from '@/lib/theme';
 import type { PlayerContentProps } from './types';
@@ -25,6 +25,7 @@ export const PlayerContent = React.memo(function PlayerContent({
 	onSkipPrevious,
 	onSkipNext,
 	onOpenQueue,
+	onAddToPlaylist,
 }: PlayerContentProps) {
 	const { colors } = useAppTheme();
 	const titleStyle = useMemo(
@@ -60,6 +61,21 @@ export const PlayerContent = React.memo(function PlayerContent({
 		[]
 	);
 
+	const addToPlaylistIcon = useCallback(
+		({ size, color }: { size: number; color: string }) => (
+			<ListPlus size={size} color={color} />
+		),
+		[]
+	);
+
+	const handleAddToPlaylistPress = useCallback(
+		(event: GestureResponderEvent) => {
+			event.stopPropagation?.();
+			onAddToPlaylist?.();
+		},
+		[onAddToPlaylist]
+	);
+
 	return (
 		<View style={styles.content}>
 			<View style={styles.artworkContainer}>
@@ -89,6 +105,16 @@ export const PlayerContent = React.memo(function PlayerContent({
 			</View>
 
 			<View style={styles.controls}>
+				{onAddToPlaylist && (
+					<IconButton
+						icon={addToPlaylistIcon}
+						size={18}
+						iconColor={colors.onSurfaceVariant}
+						onPress={handleAddToPlaylistPress}
+						accessibilityLabel={'Add to playlist'}
+						style={styles.controlButton}
+					/>
+				)}
 				<IconButton
 					icon={skipBackIcon}
 					size={18}

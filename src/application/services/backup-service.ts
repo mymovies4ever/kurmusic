@@ -106,6 +106,24 @@ export async function exportBackupAsync(): Promise<BackupResult> {
 		const dateStr = new Date().toISOString().split('T')[0];
 		const baseFileName = `KurMusic_Backup_${dateStr}`;
 
+		if (Platform.OS === 'web' && typeof document !== 'undefined') {
+			const jsonString = JSON.stringify(payload, null, 2);
+			const blob = new Blob([jsonString], { type: 'application/json' });
+			const url = URL.createObjectURL(blob);
+			const anchor = document.createElement('a');
+			anchor.href = url;
+			anchor.download = `${baseFileName}.json`;
+			document.body.appendChild(anchor);
+			anchor.click();
+			anchor.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+			return {
+				success: true,
+				message: 'Backup downloaded',
+				details: `Saved ${payload.library.tracks.length} tracks and ${payload.library.playlists.length} playlists.`,
+			};
+		}
+
 		if (Platform.OS === 'android' && StorageAccessFramework) {
 			const permission = await StorageAccessFramework.requestDirectoryPermissionsAsync();
 			if (!permission.granted) {
@@ -225,10 +243,20 @@ export async function importBackupAsync(): Promise<ImportResult> {
 			return { success: false, message: 'Import cancelled' };
 		}
 
-		const fileUri = res.assets[0].uri;
-		const content = await FileSystem.readAsStringAsync(fileUri, {
-			encoding: FileSystem.EncodingType.UTF8,
-		});
+		const asset = res.assets[0];
+		let content: string;
+		if (Platform.OS === 'web') {
+			if (asset.file && typeof asset.file.text === 'function') {
+				content = await asset.file.text();
+			} else {
+				const response = await fetch(asset.uri);
+				content = await response.text();
+			}
+		} else {
+			content = await FileSystem.readAsStringAsync(asset.uri, {
+				encoding: FileSystem.EncodingType.UTF8,
+			});
+		}
 
 		const data = JSON.parse(content) as KurMusicBackupPayload;
 
